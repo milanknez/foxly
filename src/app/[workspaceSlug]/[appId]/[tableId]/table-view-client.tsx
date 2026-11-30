@@ -1894,9 +1894,9 @@ export default function TableViewClient({
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     {/* 1. Řádek hlavičky: Názvy sloupců s řazením */}
-                    <tr className="bg-[#f8fafc] border-b border-slate-200 text-slate-700 font-semibold text-[11px] select-none">
+                    <tr className="bg-[#f8fafc] border-b border-slate-300 text-slate-700 font-semibold text-[11px] select-none">
                       <th
-                        className="py-2.5 px-3 w-10 text-center select-none cursor-pointer"
+                        className="py-2.5 px-3 w-10 text-center select-none cursor-pointer border-r border-slate-200"
                         onClick={handleToggleSelectAll}
                         title="Vybrat všechny záznamy na aktuální stránce"
                       >
@@ -1970,8 +1970,8 @@ export default function TableViewClient({
 
                   {/* 2. Řádek hlavičky: Filtrování per sloupec */}
                   {showColumnFilters && (
-                    <tr className="bg-white border-b border-slate-200 text-xs">
-                      <td className="py-1 px-2 text-center text-slate-400">
+                    <tr className="bg-white border-b border-slate-300 text-xs">
+                      <td className="py-1 px-2 text-center text-slate-400 border-r border-slate-200">
                         {Object.values(columnFilters).some((v) => v && v !== "ALL") ? (
                           <button
                             type="button"
@@ -2093,10 +2093,10 @@ export default function TableViewClient({
                   )}
                 </thead>
 
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="bg-white">
                   {paginatedRecords.length === 0 ? (
                     <tr>
-                      <td colSpan={visibleColumns.length + 1} className="py-10 text-center text-slate-400 text-xs">
+                      <td colSpan={visibleColumns.length + 1} className="py-10 text-center text-slate-400 text-xs border-b border-slate-200">
                         Žádné záznamy neodpovídají zadanému filtru.
                       </td>
                     </tr>
@@ -2123,7 +2123,7 @@ export default function TableViewClient({
                             }`}
                         >
                           <td
-                            className="py-2 px-3 text-center select-none cursor-pointer"
+                            className="py-2 px-3 text-center select-none cursor-pointer border-r border-b border-slate-200"
                             onClick={(e) => {
                               e.stopPropagation();
                               handleToggleSelectRecord(record.id);
@@ -2170,11 +2170,11 @@ export default function TableViewClient({
               {showTotals && (
                 <tfoot>
                   <tr className="bg-[#f8fafc] border-t-2 border-slate-300 text-xs font-bold text-slate-800">
-                    <td className="py-2 px-3 text-center text-slate-500 text-[10px]">Σ</td>
+                    <td className="py-2 px-3 text-center text-slate-500 text-[10px] border-r border-b border-slate-200">Σ</td>
                     {visibleColumns.map((col) => {
                       const footer = calculateFooter(col);
                       return (
-                        <td key={col.id} className="py-2 px-3 border-r border-slate-200">
+                        <td key={col.id} className="py-2 px-3 border-r border-b border-slate-200">
                           {footer ? (
                             <div className="text-right font-mono text-[11px]">
                               <div>Součet: {footer.sum}</div>

@@ -88,7 +88,7 @@ export const TableCell = React.memo(function TableCell({
         maxWidth: columnWidth ? `${columnWidth}px` : undefined,
         ...(cellStyle || {}),
       }}
-      className="py-2 px-3 border-r border-slate-200 text-xs overflow-hidden"
+      className="py-1.5 px-2.5 border-r border-b border-slate-200 text-xs overflow-hidden"
       onClick={(e) => {
         const input = e.currentTarget.querySelector("input, select, textarea") as HTMLElement | null;
         if (input && e.target !== input) {
