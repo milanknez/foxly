@@ -78,6 +78,7 @@ export interface TableToolbarProps {
   globalSearch: string;
   isFormPublic: boolean;
   formattingRulesCount: number;
+  filterRulesCount?: number;
   hiddenColumnKeys: string[];
   widgetsCount: number;
   isWidgetsCollapsed: boolean;
@@ -98,6 +99,7 @@ export interface TableToolbarProps {
   onOpenSaveViewModal: (defaultName: string, isDefault: boolean) => void;
   onDeleteView: (viewId: string, e: React.MouseEvent) => void;
   onToggleColumnFilters: () => void;
+  onOpenFilterModal?: () => void;
   onSearchChange: (search: string) => void;
   onExportExcel: () => void;
   onExportCsv: () => void;
@@ -136,6 +138,7 @@ export function TableToolbar(props: TableToolbarProps) {
     globalSearch,
     isFormPublic,
     formattingRulesCount,
+    filterRulesCount = 0,
     hiddenColumnKeys,
     widgetsCount,
     isWidgetsCollapsed,
@@ -156,6 +159,7 @@ export function TableToolbar(props: TableToolbarProps) {
     onOpenSaveViewModal,
     onDeleteView,
     onToggleColumnFilters,
+    onOpenFilterModal,
     onSearchChange,
     onExportExcel,
     onExportCsv,
@@ -552,18 +556,45 @@ export function TableToolbar(props: TableToolbarProps) {
 
         {/* Pravá skupina tlačítek akcí */}
         <div className="flex items-center gap-2">
-          {/* Tlačítko filtru s počítadlem aktivních filtrů */}
+          {/* Tlačítko pokročilého filtru (s možností nerovná se, obsahuje, atd.) */}
+          {onOpenFilterModal && (
+            <button
+              type="button"
+              onClick={onOpenFilterModal}
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer ${
+                filterRulesCount > 0
+                  ? "bg-[#1e60f0]/10 text-[#1e60f0] border-[#1e60f0]/30"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+              }`}
+              title={
+                filterRulesCount > 0
+                  ? `Pokročilé filtrování (${filterRulesCount} aktivních pravidel)`
+                  : "Pokročilé filtrování tabulky"
+              }
+            >
+              <Filter className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline text-[11px]">Filtry</span>
+              {filterRulesCount > 0 && (
+                <span className="w-4 h-4 rounded-full bg-[#1e60f0] text-white text-[10px] flex items-center justify-center font-bold">
+                  {filterRulesCount}
+                </span>
+              )}
+            </button>
+          )}
+
+          {/* Tlačítko filtru s počítadlem aktivních filtrů v záhlaví sloupců */}
           <button
             onClick={onToggleColumnFilters}
-            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer ${showColumnFilters || activeFilterCount > 0
-              ? "bg-[#1e60f0]/10 text-[#1e60f0] border-[#1e60f0]/30"
-              : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-              }`}
-            title="Zobrazit / skrýt filtry sloupců"
+            className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer relative ${
+              showColumnFilters || activeFilterCount > 0
+                ? "bg-slate-100 text-slate-800 border-slate-300"
+                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+            }`}
+            title="Zobrazit / skrýt rychlé vyhledávání v záhlaví sloupců"
           >
-            <Filter className="w-3.5 h-3.5" />
+            <SlidersHorizontal className="w-3.5 h-3.5" />
             {activeFilterCount > 0 && (
-              <span className="w-4 h-4 rounded-full bg-[#1e60f0] text-white text-[10px] flex items-center justify-center font-bold">
+              <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-slate-700 text-white text-[9px] flex items-center justify-center font-bold">
                 {activeFilterCount}
               </span>
             )}

@@ -43,6 +43,7 @@ import { SaveViewModal } from "@/components/table/modals/save-view-modal";
 import { ShortcutsModal } from "@/components/table/modals/shortcuts-modal";
 import { ApiDocsModal } from "@/components/table/modals/api-docs-modal";
 import { ImageLightboxModal } from "@/components/table/modals/image-lightbox-modal";
+import { FilterModal, FilterRule } from "@/components/table/modals/filter-modal";
 import ConditionalFormattingModal, { FormattingRule, FORMATTING_PRESETS } from "@/components/conditional-formatting-modal";
 
 interface Column {
@@ -357,6 +358,13 @@ export default function TableViewClient({
       setFormattingRules([]);
     }
 
+    // 6. Pokročilé filtry uložené v pohledu
+    if (Array.isArray(cfg.filterRules)) {
+      setFilterRules(cfg.filterRules);
+    } else {
+      setFilterRules([]);
+    }
+
     showToast(`Aktivován pohled "${view.name}"`, "info");
   };
 
@@ -500,6 +508,7 @@ export default function TableViewClient({
         sortKey,
         sortDirection,
         conditionalFormatting: formattingRules,
+        filterRules,
       };
 
       const res = await fetch(`/api/tables/${table.id}/views/${activeViewObj.id}`, {
@@ -537,6 +546,7 @@ export default function TableViewClient({
         sortKey,
         sortDirection,
         conditionalFormatting: formattingRules,
+        filterRules,
       };
 
       const res = await fetch(`/api/tables/${table.id}/views`, {
@@ -883,6 +893,8 @@ export default function TableViewClient({
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [columnFilters, setColumnFilters] = useState<Record<string, string>>({});
   const [showColumnFilters, setShowColumnFilters] = useState(true);
+  const [filterRules, setFilterRules] = useState<FilterRule[]>([]);
+  const [showFilterModal, setShowFilterModal] = useState(false);
 
   // Sledování změn (Dirty state) a hromadné ukládání
   const [originalRecords, setOriginalRecords] = useState<RecordItem[]>(table.records);
@@ -980,13 +992,60 @@ export default function TableViewClient({
       }));
 
     const hasColFilters = activeColFilters.length > 0;
+    const hasFilterRules = filterRules.length > 0;
 
     let result = records;
 
-    // 1-3. Jednoprůchodové filtrování bez zbytečné alokace mezilehlých polí
-    if (hasGlobal || hasStatus || hasColFilters) {
+    // 1-4. Jednoprůchodové filtrování bez zbytečné alokace mezilehlých polí
+    if (hasGlobal || hasStatus || hasColFilters || hasFilterRules) {
       result = records.filter((r) => {
         const data = r.data || {};
+
+        // 0. Pokročilá pravidla filtrů (např. stav ≠ Jiné, obsahuje, atd.)
+        if (hasFilterRules) {
+          for (let i = 0; i < filterRules.length; i++) {
+            const rule = filterRules[i];
+            const rawVal = data[rule.fieldKey];
+            const valStr = rawVal !== undefined && rawVal !== null ? String(rawVal).trim() : "";
+            const targetVal = (rule.value || "").trim();
+
+            switch (rule.operator) {
+              case "EQUALS":
+                if (valStr.toLowerCase() !== targetVal.toLowerCase()) return false;
+                break;
+              case "NOT_EQUALS":
+                if (valStr.toLowerCase() === targetVal.toLowerCase()) return false;
+                break;
+              case "CONTAINS":
+                if (!valStr.toLowerCase().includes(targetVal.toLowerCase())) return false;
+                break;
+              case "NOT_CONTAINS":
+                if (valStr.toLowerCase().includes(targetVal.toLowerCase())) return false;
+                break;
+              case "STARTS_WITH":
+                if (!valStr.toLowerCase().startsWith(targetVal.toLowerCase())) return false;
+                break;
+              case "GREATER_THAN": {
+                const numVal = parseFloat(valStr.replace(/\s+/g, "").replace(",", "."));
+                const numTarget = parseFloat(targetVal.replace(/\s+/g, "").replace(",", "."));
+                if (isNaN(numVal) || isNaN(numTarget) || numVal <= numTarget) return false;
+                break;
+              }
+              case "LESS_THAN": {
+                const numVal = parseFloat(valStr.replace(/\s+/g, "").replace(",", "."));
+                const numTarget = parseFloat(targetVal.replace(/\s+/g, "").replace(",", "."));
+                if (isNaN(numVal) || isNaN(numTarget) || numVal >= numTarget) return false;
+                break;
+              }
+              case "IS_EMPTY":
+                if (valStr !== "") return false;
+                break;
+              case "IS_NOT_EMPTY":
+                if (valStr === "") return false;
+                break;
+            }
+          }
+        }
 
         // 1. Fulltextové vyhledávání přes hodnoty
         if (hasGlobal) {
@@ -1090,7 +1149,7 @@ export default function TableViewClient({
     }
 
     return result;
-  }, [records, globalSearch, statusFilter, columnFilters, sortKey, sortDirection, columns, czechCollator]);
+  }, [records, globalSearch, statusFilter, columnFilters, filterRules, sortKey, sortDirection, columns, czechCollator]);
 
   // Přidání nového řádku
   const handleAddRow = async () => {
@@ -1783,6 +1842,7 @@ export default function TableViewClient({
         globalSearch={globalSearch}
         isFormPublic={isFormPublic}
         formattingRulesCount={formattingRules.length}
+        filterRulesCount={filterRules.length}
         hiddenColumnKeys={hiddenColumnKeys}
         widgetsCount={widgets.length}
         isWidgetsCollapsed={isWidgetsCollapsed}
@@ -1828,6 +1888,7 @@ export default function TableViewClient({
         onOpenOcrModal={() => setShowOcrModal(true)}
         onOpenEmbedModal={() => setShowIframeModal(true)}
         onOpenFormattingModal={() => setShowFormattingModal(true)}
+        onOpenFilterModal={() => setShowFilterModal(true)}
         onToggleColumnVisibility={(colKey) => {
           if (hiddenColumnKeys.includes(colKey)) {
             setHiddenColumnKeys(hiddenColumnKeys.filter((k) => k !== colKey));
@@ -2437,6 +2498,24 @@ export default function TableViewClient({
         columns={columns}
         rules={formattingRules}
         onSave={handleSaveFormattingRules}
+      />
+
+      {/* Modál: Pokročilé filtry tabulky */}
+      <FilterModal
+        isOpen={showFilterModal}
+        onClose={() => setShowFilterModal(false)}
+        columns={columns}
+        rules={filterRules}
+        onApply={(newRules) => {
+          setFilterRules(newRules);
+          setPageIndex(1);
+          showToast(
+            newRules.length > 0
+              ? `Aplikováno ${newRules.length} pravidel filtru`
+              : "Všechny filtry byly vymazány",
+            "info"
+          );
+        }}
       />
 
       <ImageLightboxModal
