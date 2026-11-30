@@ -90,15 +90,18 @@ export default function WidgetConfigModal({
   const [actionUrl, setActionUrl] = useState("");
   const [actionLabel, setActionLabel] = useState("");
 
-  // Filtrovatelné sloupce (čísla/měny pro výpočet)
-  const numericColumns = columns.filter(
-    (c) => c.type === "NUMBER" || c.type === "CURRENCY"
+  // Filtrovatelné sloupce (čísla/měny pro výpočet) – stabilní reference
+  const numericColumns = React.useMemo(
+    () => columns.filter((c) => c.type === "NUMBER" || c.type === "CURRENCY"),
+    [columns]
   );
 
   // Sloupce vhodné pro filtrování
   const filterableColumns = columns;
 
+  // Reset stavu pouze při otevření nebo přepnutí widgetu – NE při každém renderu
   useEffect(() => {
+    if (!isOpen) return;
     if (widgetToEdit) {
       setTitle(widgetToEdit.title);
       setWidgetType(widgetToEdit.type || "METRIC");
@@ -141,7 +144,8 @@ export default function WidgetConfigModal({
       setActionUrl("");
       setActionLabel("Otevřít odkaz");
     }
-  }, [widgetToEdit, isOpen, numericColumns]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [widgetToEdit?.id, isOpen]);
 
   if (!isOpen) return null;
 
@@ -181,8 +185,12 @@ export default function WidgetConfigModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95">
+    <div
+      className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4"
+      style={{ zIndex: 9999 }}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95">
         {/* Hlavička */}
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/80">
           <div className="flex items-center gap-2.5">
@@ -207,8 +215,12 @@ export default function WidgetConfigModal({
           </button>
         </div>
 
-        {/* Formulář */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs max-h-[80vh] overflow-y-auto">
+        {/* Formulář – dvousloupcový layout */}
+        <form onSubmit={handleSubmit} className="text-xs flex flex-col max-h-[82vh]">
+        <div className="grid grid-cols-2 divide-x divide-slate-100 overflow-y-auto flex-1">
+
+        {/* === LEVÝ SLOUPEC: nastavení === */}
+        <div className="p-5 space-y-4">
           {/* 1. Typ widgetu */}
           <div>
             <label className="block font-semibold text-slate-700 mb-1">
@@ -589,9 +601,12 @@ export default function WidgetConfigModal({
             </div>
           )}
 
-          {/* 5. Barva widgetu */}
+        </div>{/* konec levého sloupce */}
+
+        {/* === PRAVÝ SLOUPEC: náhled + barva === */}        <div className="p-5 flex flex-col gap-5 bg-slate-50/50">
+          {/* Barva widgetu */}
           <div>
-            <label className="block font-semibold text-slate-700 mb-1.5">
+            <label className="block font-semibold text-slate-700 mb-2">
               Barva widgetu
             </label>
             <div className="flex items-center gap-2 flex-wrap">
@@ -601,10 +616,10 @@ export default function WidgetConfigModal({
                   type="button"
                   onClick={() => setColor(c.value)}
                   title={c.name}
-                  className={`w-7 h-7 rounded-full transition-transform cursor-pointer flex items-center justify-center ${
+                  className={`w-8 h-8 rounded-full transition-all cursor-pointer flex items-center justify-center ${
                     color === c.value
                       ? "ring-2 ring-offset-2 ring-slate-800 scale-110"
-                      : "hover:scale-105"
+                      : "hover:scale-105 opacity-80 hover:opacity-100"
                   }`}
                   style={{ backgroundColor: c.value }}
                 />
@@ -613,31 +628,31 @@ export default function WidgetConfigModal({
           </div>
 
           {/* Náhled karty */}
-          <div className="pt-2 border-t border-slate-100">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-              Náhled výsledné karty:
+          <div className="flex-1 flex flex-col">
+            <span className="text-[10px] uppercase font-bold text-slate-400 block mb-2">
+              Živý náhled karty:
             </span>
             <div
-              className={`rounded-xl p-3.5 flex flex-col justify-between shadow-xs transition-all ${
+              className={`rounded-xl p-4 flex flex-col justify-between shadow-sm transition-all w-full ${
+                targetGoal ? "h-[108px]" : "h-[92px]"
+              } ${
                 styleVariant === "OUTLINE"
                   ? "bg-white border-2 border-slate-200 text-slate-800"
-                  : "text-white shadow-xs"
-              } ${
-                width === "FULL" ? "w-full" : width === "WIDE" ? "w-80" : "w-56"
-              } ${targetGoal ? "h-[104px]" : "h-[90px]"}`}
+                  : "text-white"
+              }`}
               style={{
                 backgroundColor: styleVariant === "OUTLINE" ? "#ffffff" : color,
                 borderLeft: styleVariant === "OUTLINE" ? `5px solid ${color}` : undefined,
               }}
             >
-              <div className="text-[11px] font-bold tracking-wider uppercase truncate flex items-center justify-between">
-                <span className={styleVariant === "OUTLINE" ? "text-slate-600 truncate" : "opacity-90 truncate"}>
+              <div className="text-[11px] font-bold tracking-wider uppercase flex items-center justify-between gap-1">
+                <span className={`truncate ${styleVariant === "OUTLINE" ? "text-slate-600" : "opacity-90"}`}>
                   {title || "NÁZEV"}
                 </span>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 shrink-0">
                   {trendText && (
                     <span
-                      className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold ${
+                      className={`text-[9px] px-1.5 rounded-full font-bold ${
                         styleVariant === "OUTLINE"
                           ? "bg-emerald-50 text-emerald-600 border border-emerald-200"
                           : "bg-white/20 text-white"
@@ -671,7 +686,7 @@ export default function WidgetConfigModal({
                   </div>
                   {targetGoal && Number(targetGoal) > 0 && (
                     <div className="space-y-0.5">
-                      <div className="w-full bg-slate-200/60 dark:bg-white/20 h-1.5 rounded-full overflow-hidden">
+                      <div className="w-full bg-slate-200/60 h-1.5 rounded-full overflow-hidden">
                         <div
                           className="h-full rounded-full transition-all duration-300"
                           style={{
@@ -704,7 +719,7 @@ export default function WidgetConfigModal({
                     className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 ${
                       styleVariant === "OUTLINE"
                         ? "bg-blue-50 text-blue-700 border border-blue-200"
-                        : "bg-white/20 hover:bg-white/30 text-white"
+                        : "bg-white/20 text-white"
                     }`}
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
@@ -713,45 +728,53 @@ export default function WidgetConfigModal({
                 </div>
               )}
             </div>
-          </div>
 
-          {/* Tlačítka uložení */}
-          <div className="pt-4 border-t border-slate-200 flex items-center justify-between">
-            {widgetToEdit && onDelete ? (
-              <button
-                type="button"
-                onClick={async () => {
-                  const isConfirmed = await confirm("Opravdu smazat tento widget?");
-                  if (isConfirmed) {
-                    onDelete(widgetToEdit.id);
-                    onClose();
-                  }
-                }}
-                className="px-3 py-1.5 text-red-600 hover:bg-red-50 rounded-lg font-semibold flex items-center gap-1 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" /> Smazat widget
-              </button>
-            ) : (
-              <div />
-            )}
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-3 py-2 text-slate-600 hover:bg-slate-100 rounded-lg font-semibold cursor-pointer"
-              >
-                Zrušit
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 bg-[#1e60f0] hover:bg-blue-700 text-white rounded-xl font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
-              >
-                <Save className="w-4 h-4" />
-                <span>{widgetToEdit ? "Uložit změny" : "Přidat widget"}</span>
-              </button>
-            </div>
+            {/* Tip */}
+            <p className="text-[10px] text-slate-400 mt-2">
+              Náhled se aktualizuje při každé změně nastavení vlevo.
+            </p>
           </div>
+        </div>{/* konec pravého sloupce */}
+
+        </div>{/* konec grid */}
+
+        {/* Footer – tlačítka uložení */}
+        <div className="px-5 py-4 border-t border-slate-200 flex items-center justify-between bg-white">
+          {widgetToEdit && onDelete ? (
+            <button
+              type="button"
+              onClick={async () => {
+                const isConfirmed = await confirm("Opravdu smazat tento widget?");
+                if (isConfirmed) {
+                  onDelete(widgetToEdit.id);
+                  onClose();
+                }
+              }}
+              className="px-3 py-1.5 text-red-600 hover:bg-red-50 rounded-lg font-semibold flex items-center gap-1 cursor-pointer text-xs"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Smazat widget
+            </button>
+          ) : (
+            <div />
+          )}
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3 py-2 text-slate-600 hover:bg-slate-100 rounded-lg font-semibold cursor-pointer text-xs"
+            >
+              Zrušit
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 bg-[#1e60f0] hover:bg-blue-700 text-white rounded-xl font-bold flex items-center gap-1.5 shadow-sm cursor-pointer text-xs"
+            >
+              <Save className="w-4 h-4" />
+              <span>{widgetToEdit ? "Uložit změny" : "Přidat widget"}</span>
+            </button>
+          </div>
+        </div>
         </form>
       </div>
     </div>
