@@ -8,54 +8,45 @@ import {
   Printer,
   Copy,
   Trash2,
-  Calendar,
-  Hash,
   Type,
-  AlignLeft,
-  CheckSquare,
-  DollarSign,
-  Tag,
   Loader2,
-  ExternalLink,
-  ShieldAlert,
-  Clock,
-  User,
-  Image as ImageIcon,
-  FileText,
-  Paperclip,
-  Download,
   Eye,
-  Globe,
-  Upload,
+  Layers,
+  Rows,
 } from "lucide-react";
-import SelectBadge, { SelectOption } from "./select-badge";
-import DateCell from "./date-cell";
+import RelationPickerModal from "./relation-picker-modal";
+import SubTableGrid from "./sub-table-grid";
+import RecordFieldInput, { getColIcon, Column } from "./record/record-field-input";
+import RecordAuditTab from "./record/record-audit-tab";
 import { formatDateTime } from "@/lib/utils";
 import { useDialog } from "@/components/ui/dialog-provider";
 
-interface Column {
-  id: string;
-  key: string;
-  label: string;
-  type: string;
-  isRequired: boolean;
-  isPrimary: boolean;
-  config: Record<string, unknown>;
-}
+export type { Column };
 
-interface RecordItem {
+export interface RecordItem {
   id: string;
   data: Record<string, unknown>;
   createdAt: string;
   source: string;
 }
 
-interface TableData {
+export interface TableData {
   id: string;
   name: string;
   singularName: string;
   columns: Column[];
-  records: RecordItem[];
+  records?: RecordItem[];
+}
+
+export interface LinkedChildTable {
+  table: {
+    id: string;
+    name: string;
+    singularName: string;
+    columns: Column[];
+  };
+  relationColumnKey: string;
+  relationColumnLabel: string;
 }
 
 interface RecordDetailModalProps {
@@ -68,6 +59,8 @@ interface RecordDetailModalProps {
   appId: string;
   badgeShape?: "circle" | "square";
   readOnly?: boolean;
+  linkedChildTables?: LinkedChildTable[];
+  allTables?: TableData[];
   onSave: (recordId: string, updatedData: Record<string, unknown>) => Promise<void>;
   onDuplicate?: (recordId: string) => void;
   onDelete?: (recordId: string) => void;
@@ -83,6 +76,8 @@ export default function RecordDetailModal({
   appId,
   badgeShape = "circle",
   readOnly = false,
+  linkedChildTables = [],
+  allTables = [],
   onSave,
   onDuplicate,
   onDelete,
@@ -91,9 +86,92 @@ export default function RecordDetailModal({
   const [formData, setFormData] = useState<Record<string, unknown>>({});
   const [saving, setSaving] = useState(false);
   const [uploadingField, setUploadingField] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"fields" | "audit">("fields");
+  const [activeTab, setActiveTab] = useState<string>("fields");
 
-  // Nahrání souboru na server do PVC s kontrolou 100MB limitu firmy
+  // Rozvržení zobrazení podřízených položek: "inline" (pod sebou - výchozí) nebo "tabs" (v záložkách)
+  const [subtablesLayout, setSubtablesLayout] = useState<"inline" | "tabs">(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem(`subtables_layout_${table.id}`);
+      if (saved === "inline" || saved === "tabs") return saved;
+    }
+    return ((table as any)?.config?.subtablesLayout as "inline" | "tabs") || "inline";
+  });
+
+  const handleLayoutChange = (mode: "inline" | "tabs") => {
+    setSubtablesLayout(mode);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(`subtables_layout_${table.id}`, mode);
+    }
+    if (mode === "inline" && activeTab.startsWith("child_")) {
+      setActiveTab("fields");
+    }
+  };
+
+  // Cache pro textové popisy relačních záznamů (Číselníky)
+  const [relationLabels, setRelationLabels] = useState<Record<string, string>>({});
+  const [activeRelationPicker, setActiveRelationPicker] = useState<{
+    colKey: string;
+    targetTableId: string;
+    displayColumnKey?: string;
+    allowCreateNew?: boolean;
+    selectedId?: string | null;
+  } | null>(null);
+
+  // Synchronizace formuláře s vybraným záznamem
+  useEffect(() => {
+    if (record) {
+      setFormData({ ...record.data });
+    } else {
+      setFormData({});
+    }
+  }, [record]);
+
+  // Automatické načtení popisků pro relační hodnoty (Číselníky)
+  useEffect(() => {
+    columns.forEach((col) => {
+      if (col.type === "RELATION") {
+        const recId = formData[col.key];
+        const targetTableId = (col.config as any)?.targetTableId;
+        const dispKey = (col.config as any)?.displayColumnKey;
+        if (recId && typeof recId === "string" && !relationLabels[recId] && targetTableId) {
+          const targetTable = allTables?.find((t) => t.id === targetTableId);
+          const foundRec = targetTable?.records?.find((r) => r.id === recId);
+          if (foundRec) {
+            const lbl = dispKey && foundRec.data[dispKey]
+              ? String(foundRec.data[dispKey])
+              : String(Object.values(foundRec.data)[0] || recId);
+            setRelationLabels((prev) => ({ ...prev, [recId]: lbl }));
+          } else {
+            fetch(`/api/tables/${targetTableId}/records`)
+              .then((r) => r.json())
+              .then((d) => {
+                if (d.records) {
+                  const targetRec = d.records.find((r: any) => r.id === recId);
+                  if (targetRec) {
+                    const lbl = dispKey && targetRec.data[dispKey]
+                      ? String(targetRec.data[dispKey])
+                      : String(Object.values(targetRec.data)[0] || recId);
+                    setRelationLabels((prev) => ({ ...prev, [recId]: lbl }));
+                  }
+                }
+              })
+              .catch(() => {});
+          }
+        }
+      }
+    });
+  }, [columns, formData, allTables, relationLabels]);
+
+  if (!isOpen || !record) return null;
+
+  const primaryCol = columns.find((c) => c.isPrimary) || columns[0];
+  const recordTitle = String(formData[primaryCol?.key] || "Detail záznamu");
+
+  const handleFieldChange = (key: string, value: unknown) => {
+    setFormData((prev) => ({ ...prev, [key]: value }));
+  };
+
+  // Nahrání souboru na server
   const handleFileUpload = async (colKey: string, file: File) => {
     setUploadingField(colKey);
     try {
@@ -103,15 +181,9 @@ export default function RecordDetailModal({
         data.append("workspaceSlug", workspaceSlug);
       }
 
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: data,
-      });
-
+      const res = await fetch("/api/upload", { method: "POST", body: data });
       const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Chyba při nahrávání souboru");
-      }
+      if (!res.ok) throw new Error(json.error || "Chyba při nahrávání souboru");
 
       handleFieldChange(colKey, json.url);
     } catch (err) {
@@ -122,26 +194,7 @@ export default function RecordDetailModal({
     }
   };
 
-  useEffect(() => {
-    if (record) {
-      setFormData({ ...record.data });
-    } else {
-      setFormData({});
-    }
-  }, [record]);
-
-  if (!isOpen || !record) return null;
-
-  const primaryCol = columns.find((c) => c.isPrimary) || columns[0];
-  const recordTitle = String(formData[primaryCol?.key] || "Detail záznamu");
-
-  const handleFieldChange = (key: string, value: unknown) => {
-    setFormData((prev) => ({
-      ...prev,
-      [key]: value,
-    }));
-  };
-
+  // Uložení formuláře
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -156,37 +209,9 @@ export default function RecordDetailModal({
     }
   };
 
-  // Vykreslení ikony podle typu sloupce
-  const getColIcon = (type: string) => {
-    switch (type) {
-      case "TEXT":
-        return <Type className="w-3.5 h-3.5 text-blue-500" />;
-      case "LONG_TEXT":
-        return <AlignLeft className="w-3.5 h-3.5 text-indigo-500" />;
-      case "NUMBER":
-        return <Hash className="w-3.5 h-3.5 text-emerald-500" />;
-      case "CURRENCY":
-        return <DollarSign className="w-3.5 h-3.5 text-amber-500" />;
-      case "DATE":
-        return <Calendar className="w-3.5 h-3.5 text-purple-500" />;
-      case "CHECKBOX":
-        return <CheckSquare className="w-3.5 h-3.5 text-teal-500" />;
-      case "FILE":
-        return <Paperclip className="w-3.5 h-3.5 text-blue-500" />;
-      case "IMAGE":
-        return <ImageIcon className="w-3.5 h-3.5 text-pink-500" />;
-      case "URL":
-        return <Globe className="w-3.5 h-3.5 text-cyan-500" />;
-      case "SELECT":
-        return <Tag className="w-3.5 h-3.5 text-rose-500" />;
-      default:
-        return <Type className="w-3.5 h-3.5 text-slate-400" />;
-    }
-  };
-
   return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
+    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-5">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl h-[88vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
         {/* 1. HLAVIČKA MODÁLU */}
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 bg-slate-50/70 shrink-0">
           <div className="flex items-center gap-3 truncate">
@@ -261,37 +286,93 @@ export default function RecordDetailModal({
               type="button"
               onClick={onClose}
               title="Zavřít"
-              className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors ml-1"
+              className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors ml-1 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* 2. PŘEPÍNAČ ZÁLOŽEK */}
-        <div className="px-6 border-b border-slate-200 bg-white flex items-center gap-6 text-xs font-semibold shrink-0">
-          <button
-            type="button"
-            onClick={() => setActiveTab("fields")}
-            className={`py-2.5 border-b-2 transition-colors cursor-pointer ${
-              activeTab === "fields"
-                ? "border-[#1e60f0] text-[#1e60f0]"
-                : "border-transparent text-slate-500 hover:text-slate-800"
-            }`}
-          >
-            Pole a hodnoty
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("audit")}
-            className={`py-2.5 border-b-2 transition-colors cursor-pointer ${
-              activeTab === "audit"
-                ? "border-[#1e60f0] text-[#1e60f0]"
-                : "border-transparent text-slate-500 hover:text-slate-800"
-            }`}
-          >
-            Historie & Systémová data
-          </button>
+        {/* 2. PŘEPÍNAČ ZÁLOŽEK A PŘEPÍNAČ ROZVRŽENÍ */}
+        <div className="px-6 border-b border-slate-200 bg-white flex items-center justify-between gap-4 text-xs font-semibold shrink-0">
+          <div className="flex items-center gap-6 overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => setActiveTab("fields")}
+              className={`py-3 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === "fields"
+                  ? "border-[#1e60f0] text-[#1e60f0]"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              Základní údaje
+            </button>
+
+            {/* Podřízené tabulky v záložkách (zobrazí se pouze při zvoleném režimu "tabs") */}
+            {subtablesLayout === "tabs" &&
+              linkedChildTables?.map((child) => (
+                <button
+                  key={child.table.id}
+                  type="button"
+                  onClick={() => setActiveTab(`child_${child.table.id}`)}
+                  className={`py-3 border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                    activeTab === `child_${child.table.id}`
+                      ? "border-[#1e60f0] text-[#1e60f0]"
+                      : "border-transparent text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>{child.table.name}</span>
+                </button>
+              ))}
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("audit")}
+              className={`py-3 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === "audit"
+                  ? "border-[#1e60f0] text-[#1e60f0]"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              Historie & Systémová data
+            </button>
+          </div>
+
+          {/* Přepínač rozvržení: Pod sebou vs. V záložkách */}
+          {linkedChildTables && linkedChildTables.length > 0 && (
+            <div className="flex items-center gap-2 shrink-0 py-1.5">
+              <span className="text-[11px] text-slate-400 font-normal hidden sm:inline">Rozvržení položek:</span>
+              <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => handleLayoutChange("inline")}
+                  title="Zobrazit položky přímo pod formulářem na jedné obrazovce"
+                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer flex items-center gap-1 ${
+                    subtablesLayout === "inline"
+                      ? "bg-white text-blue-700 font-bold shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Rows className="w-3.5 h-3.5" />
+                  <span>Pod sebou</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleLayoutChange("tabs")}
+                  title="Zobrazit položky v samostatných záložkách"
+                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer flex items-center gap-1 ${
+                    subtablesLayout === "tabs"
+                      ? "bg-white text-blue-700 font-bold shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>V záložkách</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* 3. TĚLO MODÁLU S FORMULÁŘEM */}
@@ -304,308 +385,127 @@ export default function RecordDetailModal({
           )}
 
           {activeTab === "fields" ? (
-            <div className={`grid grid-cols-1 md:grid-cols-2 gap-4 ${readOnly ? "pointer-events-none opacity-80" : ""}`}>
-              {columns.map((col) => {
-                const val = formData[col.key];
-                const isFullWidth = col.type === "LONG_TEXT";
-                const options = Array.isArray(col.config?.options)
-                  ? (col.config.options as SelectOption[])
-                  : [];
+            <div className="space-y-6">
+              {/* Mřížka formulářových polí */}
+              <div className={`grid grid-cols-1 md:grid-cols-2 gap-4 ${readOnly ? "pointer-events-none opacity-80" : ""}`}>
+                {columns.map((col) => {
+                  const val = formData[col.key];
+                  const isFullWidth = col.type === "LONG_TEXT";
 
-                return (
-                  <div
-                    key={col.id}
-                    className={`space-y-1.5 ${isFullWidth ? "md:col-span-2" : ""}`}
-                  >
-                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                      {getColIcon(col.type)}
-                      <span>{col.label}</span>
-                      {col.isRequired && (
-                        <span className="text-rose-500 font-bold">*</span>
-                      )}
-                      {col.isPrimary && (
-                        <span className="text-[10px] bg-blue-50 text-[#1e60f0] px-1 py-0.2 rounded font-normal">
-                          Primární
-                        </span>
-                      )}
-                    </label>
-
-                    {/* Vykreslení vstupu podle datového typu */}
-                    {col.type === "SELECT" ? (
-                      <div className="pt-0.5">
-                        <SelectBadge
-                          value={String(val || "")}
-                          options={options}
-                          badgeDisplayType={(col.config as any)?.badgeDisplayType}
-                          badgeShape={(col.config as any)?.badgeShape || badgeShape}
-                          badgeStyle={(col.config as any)?.badgeStyle || "subtle"}
-                          onChange={(newVal) => handleFieldChange(col.key, newVal)}
-                          className="w-full justify-between py-2 px-3 text-xs"
-                        />
-                      </div>
-                    ) : col.type === "CHECKBOX" ? (
-                      <div className="flex items-center gap-3 pt-1">
-                        <label className="relative inline-flex items-center cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={!!val}
-                            onChange={(e) =>
-                              handleFieldChange(col.key, e.target.checked)
-                            }
-                            className="sr-only peer"
-                          />
-                          <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#1e60f0]"></div>
-                        </label>
-                        <span className="text-xs font-medium text-slate-600">
-                          {val ? "Ano" : "Ne"}
-                        </span>
-                      </div>
-                    ) : col.type === "LONG_TEXT" ? (
-                      <textarea
-                        rows={3}
-                        value={val !== undefined && val !== null ? String(val) : ""}
-                        onChange={(e) =>
-                          handleFieldChange(col.key, e.target.value)
-                        }
-                        placeholder={`Zadejte ${col.label.toLowerCase()}...`}
-                        className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1e60f0]/30 focus:border-[#1e60f0] transition-colors"
-                      />
-                    ) : col.type === "DATE" ? (
-                      <DateCell
-                        variant="form"
-                        value={val}
-                        onChange={(newVal) =>
-                          handleFieldChange(col.key, newVal)
-                        }
-                      />
-                    ) : col.type === "CURRENCY" || col.type === "NUMBER" ? (
-                      <div className="relative">
-                        <input
-                          type="number"
-                          step="any"
-                          value={val !== undefined && val !== null ? String(val) : ""}
-                          onChange={(e) =>
-                            handleFieldChange(
-                              col.key,
-                              e.target.value ? Number(e.target.value) : ""
-                            )
-                          }
-                          placeholder="0.00"
-                          className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1e60f0]/30 focus:border-[#1e60f0] font-mono transition-colors"
-                        />
-                        {col.type === "CURRENCY" && (
-                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
-                            Kč
+                  return (
+                    <div
+                      key={col.id}
+                      className={`space-y-1.5 ${isFullWidth ? "md:col-span-2" : ""}`}
+                    >
+                      <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                        {getColIcon(col.type)}
+                        <span>{col.label}</span>
+                        {col.isRequired && <span className="text-rose-500 font-bold">*</span>}
+                        {col.isPrimary && (
+                          <span className="text-[10px] bg-blue-50 text-[#1e60f0] px-1 py-0.2 rounded font-normal">
+                            Primární
                           </span>
                         )}
-                      </div>
-                    ) : col.type === "FILE" ? (
-                      <div className="space-y-2">
-                        {val ? (
-                          <div className="flex items-center justify-between p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                            <div className="flex items-center gap-2.5 min-w-0 pr-2">
-                              <div className="w-8 h-8 rounded-lg bg-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-                                <FileText className="w-4 h-4" />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="text-xs font-bold text-slate-800 truncate" title={String(val)}>
-                                  {(() => {
-                                    const str = String(val);
-                                    if (str.startsWith("data:")) return "Nahraný soubor (Base64)";
-                                    try {
-                                      const u = new URL(str, "http://localhost");
-                                      const p = u.pathname.substring(u.pathname.lastIndexOf("/") + 1);
-                                      return p || str;
-                                    } catch {
-                                      return str;
-                                    }
-                                  })()}
-                                </div>
-                                <div className="text-[10px] text-slate-400 truncate max-w-xs">
-                                  {String(val).startsWith("data:") ? "Příloha uložena" : String(val)}
-                                </div>
-                              </div>
-                            </div>
+                      </label>
 
-                            <div className="flex items-center gap-1 shrink-0">
-                              <a
-                                href={String(val)}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold border border-slate-200 flex items-center gap-1 transition-colors"
-                                title="Otevřít soubor v nové záložce"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
-                                <span>Otevřít</span>
-                              </a>
-                              <button
-                                type="button"
-                                onClick={() => handleFieldChange(col.key, "")}
-                                className="p-1.5 hover:bg-red-50 text-slate-400 hover:text-red-600 rounded-lg transition-colors cursor-pointer"
-                                title="Smazat soubor"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </div>
-                        ) : null}
-
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            value={val !== undefined && val !== null && !String(val).startsWith("data:") ? String(val) : ""}
-                            onChange={(e) => handleFieldChange(col.key, e.target.value)}
-                            placeholder="Vložte URL souboru (https://...)"
-                            className="flex-1 px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1e60f0]/30 focus:border-[#1e60f0]"
-                          />
-                          <label className={`px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold cursor-pointer border border-slate-200 flex items-center gap-1 shrink-0 transition-colors ${uploadingField === col.key ? "opacity-50 pointer-events-none" : ""}`}>
-                            {uploadingField === col.key ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1e60f0]" /> : <Upload className="w-3.5 h-3.5" />}
-                            <span>{uploadingField === col.key ? "Nahrávám..." : val ? "Změnit" : "Nahrát"}</span>
-                            <input
-                              type="file"
-                              accept="*/*"
-                              disabled={uploadingField === col.key}
-                              className="hidden"
-                              onChange={(e) => {
-                                const f = e.target.files?.[0];
-                                if (f) {
-                                  handleFileUpload(col.key, f);
-                                }
-                              }}
-                            />
-                          </label>
-                        </div>
-                      </div>
-                    ) : col.type === "IMAGE" ? (
-                      <div className="space-y-2">
-                        {val ? (
-                          <div className="relative inline-block border border-slate-200 rounded-xl overflow-hidden bg-slate-50 group">
-                            <img
-                              src={String(val)}
-                              alt={col.label}
-                              className="max-h-48 max-w-full object-contain rounded-lg"
-                            />
-                            <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
-                              <a
-                                href={String(val)}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="p-1 bg-black/60 hover:bg-black/80 text-white rounded-md shadow-xs transition-colors"
-                                title="Otevřít obrázek"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
-                              <button
-                                type="button"
-                                onClick={() => handleFieldChange(col.key, "")}
-                                className="p-1 bg-red-600/80 hover:bg-red-600 text-white rounded-md shadow-xs transition-colors cursor-pointer"
-                                title="Odstranit obrázek"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        ) : null}
-
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            value={val !== undefined && val !== null && !String(val).startsWith("data:") ? String(val) : ""}
-                            onChange={(e) => handleFieldChange(col.key, e.target.value)}
-                            placeholder="Vložte URL obrázku (https://...)"
-                            className="flex-1 px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1e60f0]/30 focus:border-[#1e60f0]"
-                          />
-                          <label className={`px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold cursor-pointer border border-slate-200 flex items-center gap-1 shrink-0 transition-colors ${uploadingField === col.key ? "opacity-50 pointer-events-none" : ""}`}>
-                            {uploadingField === col.key ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1e60f0]" /> : <Upload className="w-3.5 h-3.5" />}
-                            <span>{uploadingField === col.key ? "Nahrávám..." : val ? "Změnit" : "Nahrát"}</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              disabled={uploadingField === col.key}
-                              className="hidden"
-                              onChange={(e) => {
-                                const f = e.target.files?.[0];
-                                if (f) {
-                                  handleFileUpload(col.key, f);
-                                }
-                              }}
-                            />
-                          </label>
-                        </div>
-                      </div>
-                    ) : col.type === "URL" ? (
-                      <div className="relative flex items-center">
-                        <Globe className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
-                        <input
-                          type="url"
-                          value={val !== undefined && val !== null ? String(val) : ""}
-                          onChange={(e) => handleFieldChange(col.key, e.target.value)}
-                          placeholder="https://..."
-                          className="w-full pl-8 pr-8 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1e60f0]/30 focus:border-[#1e60f0] transition-colors"
-                        />
-                        {Boolean(val && typeof val === "string") && (
-                          <a
-                            href={String(val)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="absolute right-2.5 text-blue-600 hover:text-blue-800"
-                            title="Otevřít odkaz"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
-                        )}
-                      </div>
-                    ) : (
-                      <input
-                        type="text"
-                        value={val !== undefined && val !== null ? String(val) : ""}
-                        onChange={(e) =>
-                          handleFieldChange(col.key, e.target.value)
-                        }
-                        placeholder={`Zadejte ${col.label.toLowerCase()}...`}
-                        className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1e60f0]/30 focus:border-[#1e60f0] transition-colors"
+                      <RecordFieldInput
+                        col={col}
+                        value={val}
+                        readOnly={readOnly}
+                        badgeShape={badgeShape}
+                        relationLabels={relationLabels}
+                        isUploading={uploadingField === col.key}
+                        onChange={(newVal) => handleFieldChange(col.key, newVal)}
+                        onUpload={(file) => handleFileUpload(col.key, file)}
+                        onOpenRelationPicker={setActiveRelationPicker}
                       />
-                    )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Výchozí zobrazení: Podřízené položky přímo pod formulářem (inline) */}
+              {subtablesLayout === "inline" && linkedChildTables && linkedChildTables.length > 0 && (
+                <div className="mt-8 pt-6 border-t border-slate-200 space-y-6">
+                  {linkedChildTables.map((child) => (
+                    <div key={child.table.id} className="space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded-md bg-blue-100 text-blue-600 flex items-center justify-center font-bold shadow-2xs">
+                            <Layers className="w-3.5 h-3.5" />
+                          </div>
+                          <div>
+                            <h3 className="text-xs font-bold text-slate-800">
+                              {child.table.name}
+                            </h3>
+                            <p className="text-[11px] text-slate-400">
+                              Položky navázané na tento záznam ({table.singularName || table.name})
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="min-h-[220px]">
+                        <SubTableGrid
+                          childTable={child.table}
+                          parentRecordId={record.id}
+                          relationColumnKey={child.relationColumnKey}
+                          workspaceSlug={workspaceSlug}
+                          appId={appId}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : activeTab.startsWith("child_") ? (
+            /* PODŘÍZENÁ TABULKA V SAMOSTATNÉ ZÁLOŽCE */
+            <div className="flex-1 overflow-hidden p-2 flex flex-col min-h-[350px]">
+              {(() => {
+                const childTableId = activeTab.replace("child_", "");
+                const childRel = linkedChildTables?.find((c) => c.table.id === childTableId);
+                if (!childRel) {
+                  return (
+                    <div className="p-8 text-center text-xs text-slate-400">
+                      Podřízená tabulka nenalezena.
+                    </div>
+                  );
+                }
+                return (
+                  <div className="flex-1 flex flex-col h-full min-h-0">
+                    <SubTableGrid
+                      childTable={childRel.table}
+                      parentRecordId={record.id}
+                      relationColumnKey={childRel.relationColumnKey}
+                      workspaceSlug={workspaceSlug}
+                      appId={appId}
+                    />
                   </div>
                 );
-              })}
+              })()}
             </div>
           ) : (
-            /* ZÁLOŽKA SYSTÉMOVÝCH INFORMACÍ */
-            <div className="space-y-4 text-xs">
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2">
-                <div className="flex items-center justify-between py-1 border-b border-slate-200">
-                  <span className="text-slate-500 font-medium">Unikátní ID:</span>
-                  <span className="font-mono text-slate-800">{record.id}</span>
-                </div>
-                <div className="flex items-center justify-between py-1 border-b border-slate-200">
-                  <span className="text-slate-500 font-medium">Zdroj dat:</span>
-                  <span className="font-semibold text-slate-800">{record.source}</span>
-                </div>
-                <div className="flex items-center justify-between py-1 border-b border-slate-200">
-                  <span className="text-slate-500 font-medium">Datum vytvoření:</span>
-                  <span className="text-slate-800">{formatDateTime(record.createdAt)}</span>
-                </div>
-                <div className="flex items-center justify-between py-1">
-                  <span className="text-slate-500 font-medium">Tisková šablona:</span>
-                  <Link
-                    href={`/${workspaceSlug}/${appId}/${table.id}/record/${record.id}`}
-                    className="text-[#1e60f0] hover:underline flex items-center gap-1 font-semibold"
-                  >
-                    Otevřít tiskovou sestavu A4 <ExternalLink className="w-3 h-3" />
-                  </Link>
-                </div>
-              </div>
-            </div>
+            /* ZÁLOŽKA HISTORIE A SYSTÉMOVÝCH INFORMACÍ */
+            <RecordAuditTab
+              record={record}
+              workspaceSlug={workspaceSlug}
+              appId={appId}
+              tableId={table.id}
+            />
           )}
 
           {/* 4. PATIČKA S TLAČÍTKY */}
           <div className="pt-6 mt-6 border-t border-slate-200 flex items-center justify-between">
             <span className="text-xs text-slate-400">
-              {readOnly ? "Záznam je chráněn proti úpravám nastavením oprávnění" : "Všechna data se po uložení propíšou do databáze"}
+              {activeTab.startsWith("child_")
+                ? "Položky se ukládají v podřízené tabulce automaticky"
+                : readOnly
+                ? "Záznam je chráněn proti úpravám nastavením oprávnění"
+                : "Všechna data se po uložení propíšou do databáze"}
             </span>
             <div className="flex items-center gap-2">
-              {readOnly ? (
+              {readOnly || activeTab.startsWith("child_") ? (
                 <button
                   type="button"
                   onClick={onClose}
@@ -643,6 +543,23 @@ export default function RecordDetailModal({
           </div>
         </form>
       </div>
+
+      {/* Relační výběr z číselníku */}
+      {activeRelationPicker && (
+        <RelationPickerModal
+          isOpen={!!activeRelationPicker}
+          onClose={() => setActiveRelationPicker(null)}
+          targetTableId={activeRelationPicker.targetTableId}
+          displayColumnKey={activeRelationPicker.displayColumnKey}
+          selectedId={activeRelationPicker.selectedId}
+          allowCreateNew={activeRelationPicker.allowCreateNew}
+          onSelect={(selectedId, selectedLabel) => {
+            handleFieldChange(activeRelationPicker.colKey, selectedId);
+            setRelationLabels((prev) => ({ ...prev, [selectedId]: selectedLabel }));
+            setActiveRelationPicker(null);
+          }}
+        />
+      )}
     </div>
   );
 }

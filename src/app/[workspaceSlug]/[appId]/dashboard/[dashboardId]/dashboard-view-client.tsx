@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -25,6 +25,8 @@ import {
   Clock,
   Edit2,
   Check,
+  GripVertical,
+  Sliders,
 } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import DashboardCharts from "./dashboard-charts";
@@ -94,6 +96,86 @@ export default function DashboardViewClient({
   const [isDeletingDashboard, setIsDeletingDashboard] = useState(false);
   const [showAddWidgetModal, setShowAddWidgetModal] = useState(false);
   const [deletingWidgetId, setDeletingWidgetId] = useState<string | null>(null);
+
+  // Drag & drop a režim návrhu
+  const [isDesignMode, setIsDesignMode] = useState(false);
+  const [widgetsList, setWidgetsList] = useState<WidgetItem[]>(() => {
+    return [...dashboard.widgets].sort((a, b) => a.sortOrder - b.sortOrder);
+  });
+  const [draggedWidgetId, setDraggedWidgetId] = useState<string | null>(null);
+  const [dragOverWidgetId, setDragOverWidgetId] = useState<string | null>(null);
+  const [isSavingLayout, setIsSavingLayout] = useState(false);
+
+  // Synchronizace při změně prop dashboard
+  useEffect(() => {
+    setWidgetsList([...dashboard.widgets].sort((a, b) => a.sortOrder - b.sortOrder));
+  }, [dashboard.widgets]);
+
+  const handleDragStart = (e: React.DragEvent, widgetId: string) => {
+    setDraggedWidgetId(widgetId);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", widgetId);
+  };
+
+  const handleDragOver = (e: React.DragEvent, widgetId: string) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (dragOverWidgetId !== widgetId) {
+      setDragOverWidgetId(widgetId);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent, targetWidgetId: string) => {
+    e.preventDefault();
+    setDragOverWidgetId(null);
+    if (!draggedWidgetId || draggedWidgetId === targetWidgetId) {
+      setDraggedWidgetId(null);
+      return;
+    }
+
+    const sourceIdx = widgetsList.findIndex((w) => w.id === draggedWidgetId);
+    const targetIdx = widgetsList.findIndex((w) => w.id === targetWidgetId);
+
+    if (sourceIdx === -1 || targetIdx === -1) {
+      setDraggedWidgetId(null);
+      return;
+    }
+
+    const updated = [...widgetsList];
+    const [moved] = updated.splice(sourceIdx, 1);
+    updated.splice(targetIdx, 0, moved);
+    setWidgetsList(updated);
+    setDraggedWidgetId(null);
+
+    // Automatické uložení nového rozvržení do databáze
+    saveLayoutToBackend(updated);
+  };
+
+  const handleDragEnd = () => {
+    setDraggedWidgetId(null);
+    setDragOverWidgetId(null);
+  };
+
+  const saveLayoutToBackend = async (updatedList: WidgetItem[]) => {
+    setIsSavingLayout(true);
+    try {
+      await fetch(`/api/dashboards/${dashboard.id}/widgets`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          widgets: updatedList.map((w, index) => ({
+            id: w.id,
+            sortOrder: index,
+            config: w.config || {},
+          })),
+        }),
+      });
+    } catch (err) {
+      console.error("Failed to save dashboard layout:", err);
+    } finally {
+      setIsSavingLayout(false);
+    }
+  };
 
   // Editace názvu dashboardu in-place
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -306,10 +388,10 @@ export default function DashboardViewClient({
     }
   };
 
-  // Výpočet hodnot pro jednotlivé widgety
-  const kpiWidgets = dashboard.widgets.filter((w) => w.type === "KPI_METRIC");
-  const tableWidgets = dashboard.widgets.filter((w) => w.type === "TABLE_PREVIEW" || w.type === "SUMMARY_TABLE");
-  const chartWidgets = dashboard.widgets.filter((w) => w.type === "BAR_CHART");
+  // Výpočet hodnot pro jednotlivé widgety ze stavu widgetsList
+  const kpiWidgets = widgetsList.filter((w) => w.type === "KPI_METRIC");
+  const tableWidgets = widgetsList.filter((w) => w.type === "TABLE_PREVIEW" || w.type === "SUMMARY_TABLE");
+  const chartWidgets = widgetsList.filter((w) => w.type === "BAR_CHART");
 
   return (
     <div className="p-6 md:p-8 max-w-7xl mx-auto w-full space-y-8">
@@ -378,6 +460,20 @@ export default function DashboardViewClient({
 
         {/* Akční tlačítka v hlavičce */}
         <div className="flex items-center gap-2.5 self-start sm:self-auto">
+          {/* Tlačítko přepínače režimu návrhu */}
+          <button
+            type="button"
+            onClick={() => setIsDesignMode(!isDesignMode)}
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer ${isDesignMode
+                ? "bg-slate-900 text-white hover:bg-slate-800 ring-2 ring-emerald-500 shadow-sm"
+                : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+              }`}
+            title="Přepnout do vizuálního Drag & Drop návrháře dashboardu"
+          >
+            <Sliders className="w-4 h-4 text-emerald-600" />
+            <span>{isDesignMode ? "Dokončit návrh" : "Návrhář rozvržení"}</span>
+          </button>
+
           <button
             onClick={() => handleOpenAddWidget()}
             className="flex items-center gap-2 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all hover:shadow active:scale-95 cursor-pointer"
@@ -396,6 +492,50 @@ export default function DashboardViewClient({
           </button>
         </div>
       </div>
+
+      {/* LIŠTA PŘI AKTIVNÍM REŽIMU NÁVRHU */}
+      {isDesignMode && (
+        <div className="p-3.5 bg-gradient-to-r from-emerald-50 to-blue-50 border border-emerald-200/80 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs shadow-xs animate-in fade-in">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+              <GripVertical className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="font-bold text-slate-900 flex items-center gap-2">
+                <span>Vizuální Drag & Drop návrhář dashboardu</span>
+                <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full">
+                  Aktivní
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Přetahujte libovolný widget myší pro změnu pořadí a upravujte rozložení nástěnky.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 self-end sm:self-center">
+            {isSavingLayout && (
+              <span className="flex items-center gap-1.5 text-[11px] text-emerald-700 font-medium">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Ukládám změny...
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => handleOpenAddWidget()}
+              className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1 shadow-2xs"
+            >
+              <Plus className="w-3.5 h-3.5 text-emerald-600" /> Přidat widget
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsDesignMode(false)}
+              className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs transition-colors cursor-pointer"
+            >
+              Uložit a dokončit
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 2. PRÁZDNÝ STAV (Žádné widgety) */}
       {dashboard.widgets.length === 0 && (
@@ -484,11 +624,41 @@ export default function DashboardViewClient({
             };
             const activeColor = colorPresets[cfg.color || (idx % 2 === 0 ? "blue" : "emerald")] || colorPresets.blue;
 
+            const isDragging = isDesignMode && draggedWidgetId === w.id;
+            const isOver = isDesignMode && dragOverWidgetId === w.id;
+
             return (
               <div
                 key={w.id}
-                className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-sm transition-all flex flex-col justify-between group relative"
+                draggable={isDesignMode}
+                onDragStart={(e) => isDesignMode && handleDragStart(e, w.id)}
+                onDragOver={(e) => isDesignMode && handleDragOver(e, w.id)}
+                onDrop={(e) => isDesignMode && handleDrop(e, w.id)}
+                onDragEnd={handleDragEnd}
+                className={`bg-white p-5 rounded-2xl border transition-all flex flex-col justify-between group relative ${isDesignMode ? "cursor-grab active:cursor-grabbing hover:border-emerald-400" : ""
+                  } ${isDragging
+                    ? "opacity-30 border-2 border-dashed border-emerald-500 scale-95"
+                    : isOver
+                      ? "border-emerald-500 ring-2 ring-emerald-500/30 scale-105"
+                      : "border-slate-200/80 shadow-xs hover:shadow-sm"
+                  }`}
               >
+                {isDesignMode && (
+                  <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 bg-slate-50 -mx-5 -mt-5 px-4 py-2 rounded-t-2xl">
+                    <span className="flex items-center gap-1 text-[10px] font-bold text-slate-600">
+                      <GripVertical className="w-3.5 h-3.5 text-slate-400" />
+                      Přetáhnout kartu
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteWidget(w.id, w.title)}
+                      className="p-1 text-slate-400 hover:text-red-600 rounded transition-colors"
+                      title="Smazat widget"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
                 <div className="flex items-start justify-between gap-2 mb-3">
                   <div className="space-y-1">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 line-clamp-1">
@@ -501,12 +671,12 @@ export default function DashboardViewClient({
                         {w.aggregation === "COUNT"
                           ? "Počet záznamů"
                           : w.aggregation === "SUM"
-                          ? "Součet"
-                          : w.aggregation === "AVG"
-                          ? "Průměr"
-                          : w.aggregation === "MAX"
-                          ? "Maximum"
-                          : "Minimum"}
+                            ? "Součet"
+                            : w.aggregation === "AVG"
+                              ? "Průměr"
+                              : w.aggregation === "MAX"
+                                ? "Maximum"
+                                : "Minimum"}
                       </span>
                     </div>
                   </div>
@@ -605,11 +775,41 @@ export default function DashboardViewClient({
                 ? availableCols.filter((c) => cfg.selectedColumns.includes(c.key))
                 : availableCols.slice(0, 4);
 
+              const isDragging = isDesignMode && draggedWidgetId === w.id;
+              const isOver = isDesignMode && dragOverWidgetId === w.id;
+
               return (
                 <div
                   key={w.id}
-                  className="bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between group overflow-hidden"
+                  draggable={isDesignMode}
+                  onDragStart={(e) => isDesignMode && handleDragStart(e, w.id)}
+                  onDragOver={(e) => isDesignMode && handleDragOver(e, w.id)}
+                  onDrop={(e) => isDesignMode && handleDrop(e, w.id)}
+                  onDragEnd={handleDragEnd}
+                  className={`bg-white rounded-2xl border transition-all flex flex-col justify-between group overflow-hidden ${isDesignMode ? "cursor-grab active:cursor-grabbing hover:border-emerald-400" : ""
+                    } ${isDragging
+                      ? "opacity-30 border-2 border-dashed border-emerald-500 scale-95"
+                      : isOver
+                        ? "border-emerald-500 ring-2 ring-emerald-500/30 scale-[1.02]"
+                        : "border-slate-200/80 shadow-xs"
+                    }`}
                 >
+                  {isDesignMode && (
+                    <div className="flex items-center justify-between px-4 py-2 border-b border-slate-100 bg-slate-50">
+                      <span className="flex items-center gap-1 text-[10px] font-bold text-slate-600">
+                        <GripVertical className="w-3.5 h-3.5 text-slate-400" />
+                        Přetáhnout tabulku
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteWidget(w.id, w.title)}
+                        className="p-1 text-slate-400 hover:text-red-600 rounded transition-colors"
+                        title="Smazat widget"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
                   {/* Hlavička mini-tabulky */}
                   <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
                     <div>
@@ -698,9 +898,8 @@ export default function DashboardViewClient({
                                   return (
                                     <td
                                       key={col.key}
-                                      className={`py-2.5 px-3 truncate max-w-[200px] ${
-                                        idx === 0 ? "font-bold text-slate-900 group-hover/row:text-blue-600" : ""
-                                      }`}
+                                      className={`py-2.5 px-3 truncate max-w-[200px] ${idx === 0 ? "font-bold text-slate-900 group-hover/row:text-blue-600" : ""
+                                        }`}
                                     >
                                       {rendered}
                                     </td>
@@ -761,11 +960,41 @@ export default function DashboardViewClient({
                 hodnota: Math.round(hodnota),
               }));
 
+              const isDragging = isDesignMode && draggedWidgetId === w.id;
+              const isOver = isDesignMode && dragOverWidgetId === w.id;
+
               return (
                 <div
                   key={w.id}
-                  className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between"
+                  draggable={isDesignMode}
+                  onDragStart={(e) => isDesignMode && handleDragStart(e, w.id)}
+                  onDragOver={(e) => isDesignMode && handleDragOver(e, w.id)}
+                  onDrop={(e) => isDesignMode && handleDrop(e, w.id)}
+                  onDragEnd={handleDragEnd}
+                  className={`bg-white p-5 rounded-2xl border transition-all flex flex-col justify-between ${isDesignMode ? "cursor-grab active:cursor-grabbing hover:border-emerald-400" : ""
+                    } ${isDragging
+                      ? "opacity-30 border-2 border-dashed border-emerald-500 scale-95"
+                      : isOver
+                        ? "border-emerald-500 ring-2 ring-emerald-500/30 scale-[1.02]"
+                        : "border-slate-200/80 shadow-xs"
+                    }`}
                 >
+                  {isDesignMode && (
+                    <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 bg-slate-50 -mx-5 -mt-5 px-4 py-2 rounded-t-2xl">
+                      <span className="flex items-center gap-1 text-[10px] font-bold text-slate-600">
+                        <GripVertical className="w-3.5 h-3.5 text-slate-400" />
+                        Přetáhnout graf
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteWidget(w.id, w.title)}
+                        className="p-1 text-slate-400 hover:text-red-600 rounded transition-colors"
+                        title="Smazat graf"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                     <div>
                       <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -839,11 +1068,10 @@ export default function DashboardViewClient({
                       setWidgetType("KPI_METRIC");
                       if (!widgetTitle) setWidgetTitle("Metrika");
                     }}
-                    className={`p-3 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${
-                      widgetType === "KPI_METRIC"
+                    className={`p-3 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${widgetType === "KPI_METRIC"
                         ? "border-emerald-600 bg-emerald-50/50 text-emerald-950 font-bold shadow-xs"
                         : "border-slate-200 hover:border-slate-300 text-slate-700"
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center gap-1.5 mb-1 text-emerald-600 font-bold">
                       <Hash className="w-4 h-4" /> Metrika / Součet
@@ -857,11 +1085,10 @@ export default function DashboardViewClient({
                       setWidgetType("TABLE_PREVIEW");
                       if (!widgetTitle) setWidgetTitle("TOP 10 záznamů");
                     }}
-                    className={`p-3 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${
-                      widgetType === "TABLE_PREVIEW"
+                    className={`p-3 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${widgetType === "TABLE_PREVIEW"
                         ? "border-indigo-600 bg-indigo-50/50 text-indigo-950 font-bold shadow-xs"
                         : "border-slate-200 hover:border-slate-300 text-slate-700"
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center gap-1.5 mb-1 text-indigo-600 font-bold">
                       <TableIcon className="w-4 h-4" /> Zjednodušená tabulka
@@ -875,11 +1102,10 @@ export default function DashboardViewClient({
                       setWidgetType("BAR_CHART");
                       if (!widgetTitle) setWidgetTitle("Graf podle kategorií");
                     }}
-                    className={`p-3 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${
-                      widgetType === "BAR_CHART"
+                    className={`p-3 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${widgetType === "BAR_CHART"
                         ? "border-blue-600 bg-blue-50/50 text-blue-950 font-bold shadow-xs"
                         : "border-slate-200 hover:border-slate-300 text-slate-700"
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center gap-1.5 mb-1 text-blue-600 font-bold">
                       <BarChart3 className="w-4 h-4" /> Sloupcový graf
@@ -1053,11 +1279,10 @@ export default function DashboardViewClient({
                                 setSelectedColumnKeys([...selectedColumnKeys, col.key]);
                               }
                             }}
-                            className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors flex items-center gap-1 cursor-pointer ${
-                              isChecked
+                            className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors flex items-center gap-1 cursor-pointer ${isChecked
                                 ? "bg-indigo-50 border-indigo-200 text-indigo-700 font-bold"
                                 : "bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100"
-                            }`}
+                              }`}
                           >
                             <span>{isChecked ? "✓" : "+"}</span>
                             <span>{col.label}</span>

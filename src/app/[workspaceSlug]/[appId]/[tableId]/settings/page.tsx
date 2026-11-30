@@ -35,9 +35,25 @@ export default async function TableSettingsPage({
     notFound();
   }
 
+  // Načteme všechny tabulky ve stejné aplikaci pro možnost vytvoření relační vazby (číselníku)
+  const availableTables = await db.table.findMany({
+    where: { appId },
+    select: {
+      id: true,
+      name: true,
+      singularName: true,
+      columns: {
+        select: { id: true, key: true, label: true, isPrimary: true, type: true },
+        orderBy: { sortOrder: "asc" },
+      },
+    },
+    orderBy: { sortOrder: "asc" },
+  });
+
   return (
     <SchemaBuilderClient
       table={JSON.parse(JSON.stringify(table))}
+      availableTables={JSON.parse(JSON.stringify(availableTables))}
       workspaceSlug={workspaceSlug}
       appId={appId}
     />

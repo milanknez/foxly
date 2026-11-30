@@ -25,6 +25,7 @@ export async function POST(request: Request) {
       success: true,
       fileName: file.name,
       invoice: extracted,
+      extracted: extracted,
     });
   } catch (error) {
     console.error("OCR extract error:", error);

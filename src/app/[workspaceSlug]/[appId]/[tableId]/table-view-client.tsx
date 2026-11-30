@@ -5,64 +5,19 @@ import Link from "next/link";
 import * as XLSX from "xlsx";
 import {
   Plus,
-  Bookmark,
-  Star,
   FileSpreadsheet,
-  Download,
-  Upload,
-  Code2,
-  Code,
-  Trash2,
-  Eye,
-  EyeOff,
-  Check,
   X,
-  Loader2,
-  ExternalLink,
-  Copy,
-  SlidersHorizontal,
-  Palette,
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
   Search,
-  ScanText,
-  FileText,
-  Paperclip,
   Sparkles,
-  ChevronDown,
-  ChevronUp,
-  Calculator,
-  Key,
-  Printer,
-  Receipt,
   Filter,
   Save,
-  RotateCcw,
   CheckCircle2,
-  Pencil,
-  RefreshCw,
-  Tag,
   Grid,
-  Calendar,
   Kanban,
   List,
-  Maximize2,
-  HelpCircle,
-  Keyboard,
-  Flame,
-  Leaf,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  Zap,
-  Globe,
-  Image as ImageIcon,
-  Settings,
-  Share2,
-  UserCheck,
-  ShieldAlert,
 } from "lucide-react";
 import { useDialog } from "@/components/ui/dialog-provider";
 import { formatCurrency, formatDate, formatCzechDate, parseCzechDateToIso, slugifyColumnKey, generateUniqueColumnKey } from "@/lib/utils";
@@ -75,6 +30,19 @@ import WidgetConfigModal, { MetricWidget } from "@/components/widgets/widget-con
 import BulkEditModal from "@/components/bulk-edit-modal";
 import ScriptEditorModal from "@/components/script-editor-modal";
 import HelpCenterModal from "@/components/help-center-modal";
+import { TableCell } from "@/components/table/table-cell";
+import { TableDirtyBar } from "@/components/table/table-dirty-bar";
+import { TableFooter } from "@/components/table/table-footer";
+import { TableWidgetsBar } from "@/components/table/table-widgets-bar";
+import { TableToolbar } from "@/components/table/table-toolbar";
+import { OcrModal, ExtractedInvoiceData } from "@/components/table/modals/ocr-modal";
+import { AddColumnModal } from "@/components/table/modals/add-column-modal";
+import { ImportModal } from "@/components/table/modals/import-modal";
+import { EmbedFormModal } from "@/components/table/modals/embed-form-modal";
+import { SaveViewModal } from "@/components/table/modals/save-view-modal";
+import { ShortcutsModal } from "@/components/table/modals/shortcuts-modal";
+import { ApiDocsModal } from "@/components/table/modals/api-docs-modal";
+import { ImageLightboxModal } from "@/components/table/modals/image-lightbox-modal";
 import ConditionalFormattingModal, { FormattingRule, FORMATTING_PRESETS } from "@/components/conditional-formatting-modal";
 
 interface Column {
@@ -116,6 +84,8 @@ interface TableData {
 
 export default function TableViewClient({
   table,
+  allTables = [],
+  linkedChildTables = [],
   publicFormShareToken,
   initialFormView,
   workspaceSlug,
@@ -132,6 +102,8 @@ export default function TableViewClient({
   },
 }: {
   table: TableData;
+  allTables?: any[];
+  linkedChildTables?: any[];
   publicFormShareToken: string | null;
   initialFormView?: any;
   workspaceSlug: string;
@@ -183,6 +155,27 @@ export default function TableViewClient({
   const [showFormattingModal, setShowFormattingModal] = useState(false);
   const [isBulkEditModalOpen, setIsBulkEditModalOpen] = useState(false);
   const [pageSize, setPageSize] = useState(25);
+
+  // Pomocná funkce pro zobrazení hodnoty z navázané tabulky (Číselník)
+  const getRelationDisplay = (col: Column, val: unknown) => {
+    if (!val) return null;
+    const targetTableId = (col.config as any)?.targetTableId;
+    const dispKey = (col.config as any)?.displayColumnKey;
+    if (!targetTableId) return String(val);
+    const targetTable = allTables.find((t) => t.id === targetTableId);
+    if (!targetTable) return String(val);
+    const targetRec = targetTable.records?.find((r: any) => r.id === String(val));
+    if (!targetRec) return String(val);
+    if (dispKey && targetRec.data[dispKey] !== undefined && targetRec.data[dispKey] !== null) {
+      return String(targetRec.data[dispKey]);
+    }
+    const primaryCol = targetTable.columns?.find((c: any) => c.isPrimary);
+    if (primaryCol && targetRec.data[primaryCol.key] !== undefined && targetRec.data[primaryCol.key] !== null) {
+      return String(targetRec.data[primaryCol.key]);
+    }
+    const firstVal = Object.values(targetRec.data).find((v) => typeof v === "string" && v.trim() !== "");
+    return firstVal ? String(firstVal) : String(val);
+  };
   const [pageIndex, setPageIndex] = useState(1);
   const [showTotals, setShowTotals] = useState(true);
 
@@ -534,10 +527,7 @@ export default function TableViewClient({
   };
 
   // Vytvoření / uložení jako nový pohled
-  const handleSaveAsNewView = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!saveViewName.trim()) return;
-
+  const handleSaveAsNewView = async (viewName: string, isDefault: boolean) => {
     setSavingView(true);
     try {
       const config = {
@@ -553,9 +543,9 @@ export default function TableViewClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: saveViewName.trim(),
+          name: viewName,
           type: "GRID",
-          isDefault: saveViewIsDefault,
+          isDefault: isDefault,
           config,
         }),
       });
@@ -564,7 +554,7 @@ export default function TableViewClient({
         const data = await res.json();
         const newView = data.view;
         setTableViews((prev) => {
-          const list = saveViewIsDefault ? prev.map((v) => ({ ...v, isDefault: false })) : [...prev];
+          const list = isDefault ? prev.map((v) => ({ ...v, isDefault: false })) : [...prev];
           return [...list, newView];
         });
         setActiveViewId(newView.id);
@@ -1477,29 +1467,27 @@ export default function TableViewClient({
     }
   };
   // Přidání nového sloupce
-  const handleCreateColumn = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCreateColumn = async (newCol: { label: string; key: string; type: string; required: boolean }) => {
     try {
       const res = await fetch(`/api/tables/${table.id}/columns`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          label: newColLabel,
-          key: newColKey.trim() || undefined,
-          type: newColType,
-          isRequired: newColRequired,
+          label: newCol.label,
+          key: newCol.key.trim() || undefined,
+          type: newCol.type,
+          isRequired: newCol.required,
         }),
       });
       const data = await res.json();
       if (res.ok) {
         setColumns([...columns, data.column]);
         setShowAddColumnModal(false);
-        setNewColLabel("");
-        setNewColKey("");
-        setIsNewColKeyManual(false);
+        showToast("Sloupec byl úspěšně vytvořen!", "success");
       }
     } catch (e) {
       console.error(e);
+      showToast("Chyba při vytváření sloupce", "error");
     }
   };
   // Bezpečná úprava hodnoty pro Excel (limit buňky v Excelu je 32 767 znaků)
@@ -1659,9 +1647,7 @@ export default function TableViewClient({
     }
   };
   // Uložení vytěžené faktury do tabulky
-  const handleSaveOcrRecord = async () => {
-    if (!ocrResult) return;
-
+  const handleSaveOcrRecord = async (extracted: ExtractedInvoiceData) => {
     // Namapování vytěžených dat na existující sloupce tabulky
     const rowData: Record<string, unknown> = {};
 
@@ -1670,21 +1656,23 @@ export default function TableViewClient({
       const keyLower = col.key.toLowerCase();
 
       if (labelLower.includes("dodavatel") || keyLower.includes("supplier") || col.isPrimary) {
-        rowData[col.key] = ocrResult.supplier || ocrResult.invoiceNumber;
+        rowData[col.key] = extracted.supplier || extracted.invoiceNumber;
       } else if (labelLower.includes("číslo") || labelLower.includes("doklad") || keyLower.includes("inv")) {
-        rowData[col.key] = ocrResult.invoiceNumber;
+        rowData[col.key] = extracted.invoiceNumber;
       } else if (labelLower.includes("ičo") || labelLower.includes("ič") || keyLower.includes("ico")) {
-        rowData[col.key] = ocrResult.ico;
+        rowData[col.key] = extracted.ico;
+      } else if (labelLower.includes("dič") || labelLower.includes("dic") || keyLower.includes("vat")) {
+        rowData[col.key] = extracted.dic;
       } else if (labelLower.includes("částka") || labelLower.includes("cena") || col.type === "CURRENCY") {
-        rowData[col.key] = ocrResult.totalAmount;
+        rowData[col.key] = extracted.totalAmount;
       } else if (labelLower.includes("splatnost") || keyLower.includes("due")) {
-        rowData[col.key] = ocrResult.dueDate;
+        rowData[col.key] = extracted.dueDate;
       } else if (labelLower.includes("vystavení") || keyLower.includes("issue")) {
-        rowData[col.key] = ocrResult.issueDate;
+        rowData[col.key] = extracted.issueDate;
       } else if (labelLower.includes("variabilní") || keyLower.includes("vs")) {
-        rowData[col.key] = ocrResult.variableSymbol;
+        rowData[col.key] = extracted.variableSymbol;
       } else if (labelLower.includes("účet") || labelLower.includes("iban") || keyLower.includes("account")) {
-        rowData[col.key] = ocrResult.bankAccount;
+        rowData[col.key] = extracted.bankAccount;
       } else if (col.type === "SELECT") {
         rowData[col.key] = "K úhradě";
       }
@@ -1700,13 +1688,14 @@ export default function TableViewClient({
       if (res.ok) {
         setRecords([data.record, ...records]);
         setShowOcrModal(false);
-        setOcrResult(null);
-        setOcrFile(null);
+        showToast("Záznam z vytěžené faktury byl úspěšně uložen!", "success");
       }
     } catch (e) {
       console.error(e);
+      showToast("Chyba při ukládání záznamu", "error");
     }
   };
+
   // Výpočet patičkových součtů nad vyfiltrovanou množinou
   const calculateFooter = (col: Column) => {
     if (col.type !== "NUMBER" && col.type !== "CURRENCY") {
@@ -1722,18 +1711,13 @@ export default function TableViewClient({
     return {
       sum: col.type === "CURRENCY" ? formatCurrency(sum) : sum.toLocaleString("cs-CZ"),
       avg: col.type === "CURRENCY" ? formatCurrency(avg) : Math.round(avg).toLocaleString("cs-CZ"),
-    };  };
-  // Možnosti filtrů pro výběrové pole
+    };
+  };
+
   const selectColumn = columns.find((c) => c.type === "SELECT");
   const selectOptions = Array.isArray(selectColumn?.config?.options)
     ? (selectColumn?.config?.options as { id: string; label: string }[])
     : [];
-
-  const iframeSnippet = shareToken
-    ? `<iframe src="${typeof window !== "undefined" ? window.location.origin : ""}/share/form/${shareToken}" width="100%" height="650" frameborder="0" style="border:none;border-radius:8px;"></iframe>`
-    : "";
-
-
 
   // Počet aktivních filtrů
   const activeFilterCount = useMemo(() => {
@@ -1756,1098 +1740,129 @@ export default function TableViewClient({
   return (
     <div className="flex-1 flex flex-col h-full bg-[#f8fafc] overflow-hidden relative">
       {/* 1. TOP KPI STATUS SUMMARY CARDS / DYNAMICKÉ WIDGETY */}
-      {widgets.length > 0 && !isWidgetsCollapsed && (
-        <div className="px-6 pt-4 pb-2 flex items-center gap-4 shrink-0 flex-wrap overflow-x-auto transition-all animate-in fade-in">
-          {widgets.map((w, idx) => {
-            const isFilterActive =
-              w.filterColumnKey &&
-              w.filterValue &&
-              columnFilters[w.filterColumnKey] === w.filterValue;
-
-            const isOutline = w.styleVariant === "OUTLINE";
-            const widgetData = getWidgetData(w);
-            const hasGoal = Boolean(w.targetGoal && w.targetGoal > 0 && w.type === "METRIC");
-            const progressPercent = hasGoal
-              ? Math.min(100, Math.max(0, Math.round(((widgetData.rawNumber ?? 0) / w.targetGoal!) * 100)))
-              : 0;
-
-            // Výpočet šířky podle nastavení widgetu (konkurence Airtable / Notion)
-            const widthClass =
-              w.width === "WIDE"
-                ? "w-96 min-w-[320px] max-w-full"
-                : w.width === "FULL"
-                  ? "flex-1 min-w-[320px]"
-                  : "w-56";
-
-            const heightClass = hasGoal ? "h-[104px]" : "h-[92px]";
-
-            return (
-              <div
-                key={w.id}
-                onClick={() => w.type === "METRIC" && handleWidgetClick(w)}
-                title={
-                  w.filterColumnKey && w.filterValue
-                    ? `Kliknutím filtrujete ${w.filterColumnKey} = "${w.filterValue}" (opětovným kliknutím filtr zrušíte)`
-                    : undefined
-                }
-                className={`group relative ${widthClass} ${heightClass} rounded-xl p-3 flex flex-col justify-between shadow-xs transition-all hover:scale-[1.01] select-none ${
-                  w.type === "METRIC" ? "cursor-pointer" : ""
-                } ${
-                  isOutline
-                    ? "bg-white border-2 border-slate-200/90 text-slate-800 hover:border-slate-300"
-                    : "text-white shadow-xs"
-                } ${isFilterActive ? "ring-2 ring-offset-2 ring-slate-800 scale-[1.02]" : ""}`}
-                style={{
-                  backgroundColor: isOutline ? "#ffffff" : w.color,
-                  borderLeft: isOutline ? `5px solid ${w.color}` : undefined,
-                }}
-              >
-                {/* Horní řádek widgetu: titulek + ikona agregace / typu + akce pro úpravu & přesun */}
-                <div className="flex items-center justify-between gap-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      className={`text-[11px] font-bold tracking-wider uppercase truncate ${
-                        isOutline ? "text-slate-600" : "opacity-90"
-                      }`}
-                    >
-                      {w.title}
-                    </span>
-                    {w.trendText && (
-                      <span
-                        className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold shrink-0 ${
-                          isOutline
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                            : "bg-white/25 text-white"
-                        }`}
-                      >
-                        {w.trendText}
-                      </span>
-                    )}
-                    <span
-                      className={`font-mono text-[10px] px-1 py-0.5 rounded shrink-0 ${
-                        isOutline
-                          ? "bg-slate-100 text-slate-600"
-                          : "opacity-75 bg-black/15 text-white"
-                      }`}
-                    >
-                      {w.type === "HTML_SNIPPET"
-                        ? "</>"
-                        : w.type === "QUICK_ACTION"
-                          ? "⚡"
-                          : w.aggregation === "COUNT"
-                            ? "#"
-                            : w.aggregation === "SUM"
-                              ? "Σ"
-                              : w.aggregation === "AVG"
-                                ? "x̄"
-                                : w.aggregation === "MIN"
-                                  ? "min"
-                                  : "max"}
-                    </span>
-                  </div>
-
-                  {/* Tlačítka posunu v gridu, úpravy a smazání widgetu (zobrazí se při najetí myší) */}
-                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-                    {idx > 0 && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleMoveWidget(idx, "left");
-                        }}
-                        title="Posunout doleva"
-                        className={`p-1 rounded transition-colors cursor-pointer ${
-                          isOutline
-                            ? "bg-slate-100 hover:bg-slate-200 text-slate-700"
-                            : "bg-black/20 hover:bg-black/40 text-white"
-                        }`}
-                      >
-                        <ChevronLeft className="w-3 h-3" />
-                      </button>
-                    )}
-                    {idx < widgets.length - 1 && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleMoveWidget(idx, "right");
-                        }}
-                        title="Posunout doprava"
-                        className={`p-1 rounded transition-colors cursor-pointer ${
-                          isOutline
-                            ? "bg-slate-100 hover:bg-slate-200 text-slate-700"
-                            : "bg-black/20 hover:bg-black/40 text-white"
-                        }`}
-                      >
-                        <ChevronRight className="w-3 h-3" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEditingWidget(w);
-                        setIsWidgetModalOpen(true);
-                      }}
-                      title="Upravit widget"
-                      className={`p-1 rounded transition-colors cursor-pointer ${
-                        isOutline
-                          ? "bg-slate-100 hover:bg-slate-200 text-slate-700"
-                          : "bg-black/20 hover:bg-black/40 text-white"
-                      }`}
-                    >
-                      <Pencil className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async (e) => {
-                        e.stopPropagation();
-                        const isConfirmed = await confirm(`Opravdu smazat widget "${w.title}"?`);
-                        if (isConfirmed) {
-                          handleDeleteWidget(w.id);
-                        }
-                      }}
-                      title="Smazat widget"
-                      className={`p-1 rounded transition-colors cursor-pointer ${
-                        isOutline
-                          ? "bg-red-50 hover:bg-red-100 text-red-600"
-                          : "bg-black/20 hover:bg-red-600/80 text-white"
-                      }`}
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Obsah karty podle typu widgetu */}
-                {w.type === "HTML_SNIPPET" ? (
-                  <div
-                    className={`flex-1 overflow-y-auto text-[11px] py-0.5 leading-tight scrollbar-thin ${
-                      isOutline ? "text-slate-700" : "text-white/95"
-                    }`}
-                  >
-                    <div
-                      dangerouslySetInnerHTML={{
-                        __html: w.htmlContent || "<span class='italic opacity-70'>Text / HTML kód</span>",
-                      }}
-                    />
-                  </div>
-                ) : w.type === "QUICK_ACTION" ? (
-                  <div className="flex-1 flex items-center justify-center py-1">
-                    <a
-                      href={w.actionUrl || "#"}
-                      target={w.actionUrl?.startsWith("http") ? "_blank" : undefined}
-                      rel="noopener noreferrer"
-                      onClick={(e) => {
-                        if (!w.actionUrl || !w.actionUrl.startsWith("http")) {
-                          e.preventDefault();
-                          showToast(`Rychlá akce "${w.title}" byla aktivována!`, "success");
-                        }
-                      }}
-                      className={`px-3.5 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 transition-all shadow-2xs hover:scale-105 ${
-                        isOutline
-                          ? "bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200"
-                          : "bg-white/20 hover:bg-white/30 text-white"
-                      }`}
-                    >
-                      <Zap className="w-3.5 h-3.5" />
-                      <span>{w.actionLabel || "Spustit akci"}</span>
-                      {w.actionUrl?.startsWith("http") && <ExternalLink className="w-3 h-3 opacity-70" />}
-                    </a>
-                  </div>
-                ) : (
-                  /* Standardní metrika s agregací a případným progress barem */
-                  <div>
-                    <div
-                      className={`text-2xl font-light tracking-tight text-center truncate ${
-                        isOutline ? "text-slate-900 font-semibold" : "text-white"
-                      }`}
-                    >
-                      {widgetData.formatted}
-                    </div>
-                    {hasGoal && (
-                      <div className="space-y-0.5 mt-1">
-                        <div
-                          className={`w-full h-1.5 rounded-full overflow-hidden ${
-                            isOutline ? "bg-slate-200" : "bg-black/20"
-                          }`}
-                        >
-                          <div
-                            className="h-full rounded-full transition-all duration-300"
-                            style={{
-                              width: `${progressPercent}%`,
-                              backgroundColor: isOutline ? w.color : "#ffffff",
-                            }}
-                          />
-                        </div>
-                        <div
-                          className={`flex justify-between items-center text-[9px] ${
-                            isOutline ? "text-slate-500" : "opacity-80 text-white"
-                          }`}
-                        >
-                          <span>Cíl: {w.targetGoal?.toLocaleString("cs-CZ")}</span>
-                          <span className="font-bold">{progressPercent}%</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Spodní řádek: informace o filtru nebo podtitulek */}
-                {w.filterColumnKey && w.filterValue ? (
-                  <div
-                    className={`text-[10px] truncate flex items-center justify-between ${
-                      isOutline ? "text-slate-500" : "opacity-80 text-white"
-                    }`}
-                  >
-                    <span className="truncate">
-                      {w.filterColumnKey}: {w.filterValue}
-                    </span>
-                    {isFilterActive && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleWidgetClick(w);
-                        }}
-                        className={`ml-1 px-1.5 py-0.5 rounded text-[9px] font-bold flex items-center gap-1 cursor-pointer transition-all ${
-                          isOutline
-                            ? "bg-slate-900 text-white hover:bg-slate-800"
-                            : "bg-white/30 text-white hover:bg-white/50"
-                        }`}
-                        title="Kliknutím zrušíte filtr"
-                      >
-                        ✕ Zrušit filtr
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <div
-                    className={`text-[10px] truncate ${
-                      isOutline ? "text-slate-400" : "opacity-60 text-white"
-                    }`}
-                  >
-                    {w.type === "HTML_SNIPPET"
-                      ? "Informační banner"
-                      : w.type === "QUICK_ACTION"
-                        ? w.actionUrl ? "Externí odkaz / akce" : "Lokální akce"
-                        : w.aggregation === "COUNT"
-                          ? "Všechny řádky"
-                          : w.targetColumnKey || ""}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-
-          {/* Tlačítko "+ Přidat widget" (tečkovaný box) */}
-          <button
-            type="button"
-            onClick={() => {
-              setEditingWidget(null);
-              setIsWidgetModalOpen(true);
-            }}
-            className="h-[92px] min-w-[120px] px-3.5 rounded-xl border-2 border-dashed border-slate-300 hover:border-[#1e60f0] bg-white/60 hover:bg-white text-slate-500 hover:text-[#1e60f0] flex flex-col items-center justify-center gap-1.5 transition-all shadow-xs group cursor-pointer"
-            title="Přidat nový widget (metrika, HTML, akce)"
-          >
-            <div className="w-6 h-6 rounded-full bg-slate-100 group-hover:bg-blue-50 flex items-center justify-center transition-colors">
-              <Plus className="w-3.5 h-3.5 text-slate-500 group-hover:text-[#1e60f0]" />
-            </div>
-            <span className="text-[11px] font-semibold">Přidat widget</span>
-          </button>
-
-          {/* Tlačítko sbalení widgetů do úzké lišty */}
-          <button
-            type="button"
-            onClick={() => setIsWidgetsCollapsed(true)}
-            title="Sbalit lištu widgetů pro maximální výšku tabulky"
-            className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer self-center"
-          >
-            <ChevronUp className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+      <TableWidgetsBar
+        widgets={widgets}
+        isWidgetsCollapsed={isWidgetsCollapsed}
+        columnFilters={columnFilters}
+        columns={columns}
+        records={records}
+        onWidgetClick={handleWidgetClick}
+        onMoveWidget={handleMoveWidget}
+        onReorderWidgets={saveWidgetsToBackend}
+        onEditWidget={(w) => {
+          setEditingWidget(w);
+          setIsWidgetModalOpen(true);
+        }}
+        onDeleteWidget={handleDeleteWidget}
+        onAddWidget={() => {
+          setEditingWidget(null);
+          setIsWidgetModalOpen(true);
+        }}
+        onCollapse={() => setIsWidgetsCollapsed(true)}
+        onToast={showToast}
+      />
 
       {/* 2. ACTION TOOLBAR */}
-      <div className="px-6 py-2 flex flex-wrap items-center justify-between gap-3 shrink-0">
-        {/* Levá skupina tlačítek akcí */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {/* Tlačítko Přidat řádek (modrý čtverec) */}
-          {userPermissions.canCreate && (
-            <button
-              onClick={handleAddRow}
-              disabled={loading}
-              title="Přidat nový řádek"
-              className="w-8 h-8 rounded-lg bg-[#1e60f0] hover:bg-blue-700 text-white flex items-center justify-center font-bold shadow-sm transition-colors cursor-pointer"
-            >
-              <Plus className="w-5 h-5 stroke-[2.5]" />
-            </button>
-          )}
-
-          {/* Upravit vybraný řádek (nebo hromadná úprava při výběru více řádků) */}
-          <button
-            type="button"
-            disabled={selectedRecordIds.length === 0}
-            onClick={() => {
-              if (selectedRecordIds.length === 1) {
-                const rec = records.find((r) => r.id === selectedRecordIds[0]);
-                if (rec) {
-                  setSelectedRecordForDetail(rec);
-                  setIsDetailModalOpen(true);
-                }
-              } else if (selectedRecordIds.length > 1 && userPermissions.canUpdate) {
-                setIsBulkEditModalOpen(true);
-              }
-            }}
-            title={
-              selectedRecordIds.length === 0
-                ? "Vyberte řádek pro úpravu"
-                : selectedRecordIds.length === 1
-                  ? "Zobrazit a upravit detail záznamu ve formuláři"
-                  : `Hromadná úprava (${selectedRecordIds.length} vybraných řádků)`
+      <TableToolbar
+        userPermissions={userPermissions}
+        loading={loading}
+        table={table}
+        workspaceSlug={workspaceSlug}
+        appId={appId}
+        columns={columns}
+        visibleColumns={visibleColumns}
+        records={records}
+        selectedRecordIds={selectedRecordIds}
+        activeView={activeView}
+        tableViews={tableViews}
+        activeViewId={activeViewId}
+        activeViewObj={activeViewObj}
+        savingView={savingView}
+        activeFilterCount={activeFilterCount}
+        showColumnFilters={showColumnFilters}
+        globalSearch={globalSearch}
+        isFormPublic={isFormPublic}
+        formattingRulesCount={formattingRules.length}
+        hiddenColumnKeys={hiddenColumnKeys}
+        widgetsCount={widgets.length}
+        isWidgetsCollapsed={isWidgetsCollapsed}
+        automations={(table as any).automations || []}
+        executingAutomationId={executingAutomationId}
+        totalRecordsCount={filteredAndSortedRecords.length}
+        onAddRow={handleAddRow}
+        onEditSelected={() => {
+          if (selectedRecordIds.length === 1) {
+            const rec = records.find((r) => r.id === selectedRecordIds[0]);
+            if (rec) {
+              setSelectedRecordForDetail(rec);
+              setIsDetailModalOpen(true);
             }
-            className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer ${selectedRecordIds.length > 0
-              ? "bg-white hover:bg-slate-100 text-slate-700 border-slate-200"
-              : "bg-white text-slate-300 border-slate-200 opacity-50 cursor-not-allowed"
-              }`}
-          >
-            <Pencil className="w-3.5 h-3.5" />
-          </button>
+          }
+        }}
+        onBulkEdit={() => setIsBulkEditModalOpen(true)}
+        onDuplicateSelected={handleDuplicateSelected}
+        onDeleteSelected={handleDeleteSelected}
+        onRefresh={() => {
+          setPageIndex(1);
+          setSelectedRecordIds([]);
+          setSelectedRecordId(null);
+        }}
+        onExecuteManualAutomation={handleExecuteManualAutomation}
+        onOpenScriptEditor={() => setIsScriptModalOpen(true)}
+        onApplyView={applyView}
+        onQuickSaveCurrentView={handleQuickSaveCurrentView}
+        onOpenSaveViewModal={(defaultName, isDefault) => {
+          setSaveViewName(defaultName);
+          setSaveViewIsDefault(isDefault);
+          setShowSaveViewModal(true);
+        }}
+        onDeleteView={handleDeleteView}
+        onToggleColumnFilters={() => setShowColumnFilters(!showColumnFilters)}
+        onSearchChange={(search) => {
+          setGlobalSearch(search);
+          setPageIndex(1);
+        }}
+        onExportExcel={handleExportExcel}
+        onExportCsv={handleExportCsv}
+        onOpenImportModal={() => setShowImportModal(true)}
+        onOpenOcrModal={() => setShowOcrModal(true)}
+        onOpenEmbedModal={() => setShowIframeModal(true)}
+        onOpenFormattingModal={() => setShowFormattingModal(true)}
+        onToggleColumnVisibility={(colKey) => {
+          if (hiddenColumnKeys.includes(colKey)) {
+            setHiddenColumnKeys(hiddenColumnKeys.filter((k) => k !== colKey));
+          } else {
+            setHiddenColumnKeys([...hiddenColumnKeys, colKey]);
+          }
+        }}
+        onToggleAllColumns={(show) => {
+          if (show) {
+            setHiddenColumnKeys([]);
+          } else {
+            setHiddenColumnKeys(columns.map((c) => c.key));
+          }
+        }}
+        onOpenAddColumnModal={() => {
+          setNewColLabel("");
+          setNewColKey("");
+          setIsNewColKeyManual(false);
+          setShowAddColumnModal(true);
+        }}
+        onOpenHelpModal={() => setShowHelpModal(true)}
+        onToggleWidgetsCollapsed={() => setIsWidgetsCollapsed(!isWidgetsCollapsed)}
+        onOpenWidgetModal={() => {
+          setEditingWidget(null);
+          setIsWidgetModalOpen(true);
+        }}
+        onOpenApiModal={() => setShowApiModal(true)}
+        onChangeViewMode={(mode) => setActiveView(mode)}
+        onClearSelection={() => {
+          setSelectedRecordIds([]);
+          setSelectedRecordId(null);
+        }}
+      />
 
-          {/* Hromadná změna hodnot (Bulk Edit) */}
-          {userPermissions.canUpdate && (
-            <button
-              type="button"
-              disabled={selectedRecordIds.length === 0}
-              onClick={() => setIsBulkEditModalOpen(true)}
-              title={
-                selectedRecordIds.length > 0
-                  ? `Hromadná změna hodnot u ${selectedRecordIds.length} vybraných řádků`
-                  : "Vyberte řádky pro hromadnou změnu hodnot"
-              }
-              className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer ${selectedRecordIds.length > 0
-                ? "bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200 font-bold"
-                : "bg-white text-slate-300 border-slate-200 opacity-50 cursor-not-allowed"
-                }`}
-            >
-              <Zap className="w-3.5 h-3.5" />
-            </button>
-          )}
-
-          {/* Duplikovat záznam (záznamy) */}
-          {userPermissions.canCreate && (
-            <button
-              onClick={handleDuplicateSelected}
-              disabled={selectedRecordIds.length === 0 || loading}
-              title={
-                selectedRecordIds.length > 0
-                  ? `Duplikovat ${selectedRecordIds.length} vybraných záznamů`
-                  : "Vyberte řádek pro duplikaci"
-              }
-              className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-            >
-              <Copy className="w-3.5 h-3.5" />
-            </button>
-          )}
-
-          {/* Smazat vybrané záznamy */}
-          {userPermissions.canDelete && (
-            <button
-              onClick={handleDeleteSelected}
-              disabled={selectedRecordIds.length === 0 || loading}
-              title={
-                selectedRecordIds.length > 0
-                  ? `Smazat ${selectedRecordIds.length} vybraných záznamů`
-                  : "Vyberte řádek ke smazání"
-              }
-              className="w-8 h-8 rounded-lg bg-white hover:bg-red-50 hover:text-red-600 hover:border-red-200 text-slate-700 border border-slate-200 flex items-center justify-center transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          )}
-
-          {/* Obnovit / Refresh & Zrušit výběr */}
-          <button
-            onClick={() => {
-              setPageIndex(1);
-              setSelectedRecordIds([]);
-              setSelectedRecordId(null);
-            }}
-            title="Obnovit tabulku a zrušit výběr"
-            className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
-
-          {/* Tisková šablona faktury vybraného řádku */}
-          {selectedRecordIds.length > 0 && (
-            <Link
-              href={`/${workspaceSlug}/${appId}/${table.id}/record/${selectedRecordIds[0]}`}
-              title="Tisk faktury / Karta A4 s QR platbou"
-              className="w-8 h-8 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#1e60f0] border border-blue-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" />
-            </Link>
-          )}
-
-          {/* Nastavení struktury sloupců */}
-          {userPermissions.canManageSchema && (
-            <Link
-              href={`/${workspaceSlug}/${appId}/${table.id}/settings`}
-              title="Správa sloupců (Schema Builder)"
-              className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-            </Link>
-          )}
-
-          {/* VLASTNÍ TLAČÍTKA WORKFLOW NAD TABULKOU */}
-          {userPermissions.canUpdate &&
-            automations
-              .filter((a) => a.isActive && a.triggerType === "MANUAL_BUTTON")
-              .map((auto) => {
-                const cfg = (auto.triggerConfig || {}) as Record<string, any>;
-                const btnColor = cfg.buttonColor || "#059669";
-                const btnLabel = cfg.buttonLabel || auto.name;
-                const isNoSelection = selectedRecordIds.length === 0;
-
-                return (
-                  <button
-                    key={auto.id}
-                    type="button"
-                    onClick={() => handleExecuteManualAutomation(auto)}
-                    disabled={loading || executingAutomationId === auto.id || isNoSelection}
-                    title={
-                      isNoSelection
-                        ? `Pro spuštění "${auto.name}" nejprve zaškrtněte v tabulce alespoň jeden řádek`
-                        : `Spustit workflow "${auto.name}" pro ${selectedRecordIds.length} vybraných záznamů`
-                    }
-                    className={`px-2.5 py-1.5 rounded-lg text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all ${
-                      isNoSelection
-                        ? "opacity-40 cursor-not-allowed grayscale-[40%]"
-                        : "hover:brightness-110 cursor-pointer"
-                    } disabled:opacity-40 disabled:cursor-not-allowed`}
-                    style={{ backgroundColor: btnColor }}
-                  >
-                    {executingAutomationId === auto.id ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Zap className="w-3.5 h-3.5" />
-                    )}
-                    <span>{btnLabel}</span>
-                    {selectedRecordIds.length > 0 && (
-                      <span className="px-1.5 py-0.2 rounded-full bg-black/25 text-[10px] font-mono">
-                        {selectedRecordIds.length}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-
-          {/* Tlačítko JavaScript Skriptování */}
-          {userPermissions.canManageSchema && (
-            <button
-              type="button"
-              onClick={() => setIsScriptModalOpen(true)}
-              title="Vlastní JavaScript skriptování pro tabulku"
-              className="w-8 h-8 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
-            >
-              <Code2 className="w-3.5 h-3.5" />
-            </button>
-          )}
-
-          <div className="h-5 w-px bg-slate-200 mx-1 hidden sm:block" />
-
-          {/* PŘEPÍNAČ ULOŽENÝCH POHLEDŮ (VIEWS SWITCHER) */}
-          <div className="relative z-40">
-            <button
-              type="button"
-              onClick={() => {
-                setShowViewsDropdown(!showViewsDropdown);
-                setShowExportDropdown(false);
-                setShowImportDropdown(false);
-                setShowColumnVisibilityDropdown(false);
-              }}
-              className="flex items-center gap-2 px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 shadow-sm transition-colors cursor-pointer"
-              title="Přepnout nebo uložit nastavení zobrazení tabulky"
-            >
-              <Bookmark className="w-3.5 h-3.5 text-[#1e60f0]" />
-              <span className="max-w-[130px] truncate">{activeViewObj?.name || "Výchozí zobrazení"}</span>
-              {activeViewObj?.isDefault && (
-                <span className="text-[11px] text-amber-500 font-bold" title="Výchozí pohled">★</span>
-              )}
-              <ChevronDown className="w-3 h-3 text-slate-400 ml-0.5" />
-            </button>
-
-            {showViewsDropdown && (
-              <div className="absolute left-0 mt-1 w-64 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 text-xs animate-in fade-in space-y-1">
-                <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-between">
-                  <span>Pohledy tabulky</span>
-                  <span className="text-slate-400">{tableViews.length}</span>
-                </div>
-
-                <div className="max-h-56 overflow-y-auto space-y-0.5 px-1">
-                  {tableViews.map((v) => {
-                    const isActive = v.id === activeViewId;
-                    return (
-                      <div
-                        key={v.id}
-                        onClick={() => {
-                          applyView(v);
-                          setShowViewsDropdown(false);
-                        }}
-                        className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors ${
-                          isActive
-                            ? "bg-blue-50 text-[#1e60f0] font-semibold"
-                            : "hover:bg-slate-50 text-slate-700"
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 truncate flex-1 min-w-0">
-                          {isActive ? (
-                            <Check className="w-3.5 h-3.5 text-[#1e60f0] shrink-0" />
-                          ) : (
-                            <div className="w-3.5 h-3.5 shrink-0" />
-                          )}
-                          <span className="truncate">{v.name}</span>
-                          {v.isDefault && (
-                            <span className="text-[9px] bg-amber-50 text-amber-700 border border-amber-200 px-1 py-0.2 rounded font-bold shrink-0">
-                              Výchozí
-                            </span>
-                          )}
-                        </div>
-
-                        {v.id !== "default-grid-view" && (
-                          <button
-                            type="button"
-                            onClick={(e) => handleDeleteView(v.id, e)}
-                            title="Smazat pohled"
-                            className="p-1 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 transition-colors ml-1 shrink-0"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="border-t border-slate-100 my-1" />
-
-                <div className="px-1 space-y-0.5">
-                  <button
-                    type="button"
-                    onClick={handleQuickSaveCurrentView}
-                    className="w-full text-left px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50 rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <Save className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Uložit změny v pohledu</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSaveViewName("");
-                      setSaveViewIsDefault(false);
-                      setShowSaveViewModal(true);
-                      setShowViewsDropdown(false);
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 text-xs text-[#1e60f0] hover:bg-blue-50 rounded-lg font-semibold flex items-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-[#1e60f0]" />
-                    <span>Uložit jako nový pohled...</span>
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Indikátory oprávnění */}
-          {userPermissions.level === "READ_ONLY" && (
-            <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold flex items-center gap-1.5 shadow-xs">
-              <Eye className="w-3.5 h-3.5 text-amber-600" />
-              <span>Pouze pro čtení</span>
-            </span>
-          )}
-          {userPermissions.onlyOwnRecords && (
-            <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 text-xs font-semibold flex items-center gap-1.5 shadow-xs">
-              <UserCheck className="w-3.5 h-3.5 text-blue-600" />
-              <span>Pouze vaše záznamy</span>
-            </span>
-          )}
-
-          {/* Indikátor počtu vybraných řádků */}
-          {selectedRecordIds.length > 0 && (
-            <div className="flex items-center gap-2 bg-blue-50 text-blue-700 px-2.5 py-1 rounded-lg text-xs font-semibold border border-blue-200 ml-1 animate-in fade-in">
-              <span>
-                Vybráno: <strong>{selectedRecordIds.length}</strong>{" "}
-                {selectedRecordIds.length === 1
-                  ? "řádek"
-                  : selectedRecordIds.length < 5
-                    ? "řádky"
-                    : "řádků"}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedRecordIds([]);
-                  setSelectedRecordId(null);
-                }}
-                className="text-blue-500 hover:text-blue-800 text-[11px] underline cursor-pointer ml-1"
-              >
-                Zrušit
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Pravá skupina tlačítek akcí */}
-        <div className="flex items-center gap-2">
-          {/* Tlačítko filtru s počítadlem aktivních filtrů */}
-          <button
-            onClick={() => setShowColumnFilters(!showColumnFilters)}
-            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer ${showColumnFilters || activeFilterCount > 0
-              ? "bg-[#1e60f0]/10 text-[#1e60f0] border-[#1e60f0]/30"
-              : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-              }`}
-            title="Zobrazit / skrýt filtry sloupců"
-          >
-            <Filter className="w-3.5 h-3.5" />
-            {activeFilterCount > 0 && (
-              <span className="w-4 h-4 rounded-full bg-[#1e60f0] text-white text-[10px] flex items-center justify-center font-bold">
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
-
-          {/* Vyhledávací pole Hledat... */}
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={globalSearch}
-              onChange={(e) => {
-                setGlobalSearch(e.target.value);
-                setPageIndex(1);
-              }}
-              placeholder="Hledat... (Ctrl+F)"
-              className="w-44 sm:w-56 pl-8 pr-10 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#1e60f0] focus:border-[#1e60f0] placeholder:text-slate-400 shadow-sm"
-            />
-            {!globalSearch ? (
-              <kbd className="hidden sm:inline-flex items-center text-[9px] font-mono text-slate-400 bg-slate-100 border border-slate-200 px-1 py-0.5 rounded absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">
-                ⌘F
-              </kbd>
-            ) : (
-              <button
-                onClick={() => {
-                  setGlobalSearch("");
-                  setPageIndex(1);
-                }}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-
-          {/* Klikací pozadí pro zavření dropdownů */}
-          {(showImportDropdown || showExportDropdown) && (
-            <div
-              className="fixed inset-0 z-30"
-              onClick={() => {
-                setShowImportDropdown(false);
-                setShowExportDropdown(false);
-              }}
-            />
-          )}
-
-          {/* IKONKOVÉ TLAČÍTKO: IMPORT (s rozbalovací nabídkou dle požadavku) */}
-          <div className="relative z-40">
-            <button
-              onClick={() => {
-                setShowImportDropdown(!showImportDropdown);
-                setShowExportDropdown(false);
-              }}
-              title="Importovat data (Excel, CSV, OCR Faktura)"
-              className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer ${showImportDropdown
-                ? "bg-blue-50 text-[#1e60f0] border-blue-300"
-                : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
-                }`}
-            >
-              <Upload className="w-3.5 h-3.5" />
-            </button>
-
-            {showImportDropdown && (
-              <div className="absolute right-0 mt-1 w-64 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 text-xs animate-in fade-in">
-                <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Možnosti importu
-                </div>
-                <button
-                  onClick={() => {
-                    setShowImportDropdown(false);
-                    setShowImportModal(true);
-                  }}
-                  className="w-full text-left px-3.5 py-2 hover:bg-slate-50 flex items-center gap-3 text-slate-700 transition-colors"
-                >
-                  <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <div>
-                    <div className="font-semibold text-slate-800">Import z Excelu (.xlsx)</div>
-                    <div className="text-[10px] text-slate-400">Načíst data ze souboru Excel</div>
-                  </div>
-                </button>
-                <button
-                  onClick={() => {
-                    setShowImportDropdown(false);
-                    setShowImportModal(true);
-                  }}
-                  className="w-full text-left px-3.5 py-2 hover:bg-slate-50 flex items-center gap-3 text-slate-700 transition-colors"
-                >
-                  <FileText className="w-4 h-4 text-blue-600 shrink-0" />
-                  <div>
-                    <div className="font-semibold text-slate-800">Import z CSV</div>
-                    <div className="text-[10px] text-slate-400">Textový soubor oddělený čárkou</div>
-                  </div>
-                </button>
-                <div className="border-t border-slate-100 my-1" />
-                <button
-                  onClick={() => {
-                    setShowImportDropdown(false);
-                    setShowOcrModal(true);
-                  }}
-                  className="w-full text-left px-3.5 py-2 hover:bg-indigo-50/70 flex items-center gap-3 text-slate-700 transition-colors"
-                >
-                  <ScanText className="w-4 h-4 text-indigo-600 shrink-0" />
-                  <div>
-                    <div className="font-bold text-indigo-900 flex items-center gap-1.5">
-                      <span>Import faktury (OCR)</span>
-                      <span className="text-[9px] bg-indigo-100 text-indigo-700 px-1 py-0.2 rounded font-semibold">
-                        AI
-                      </span>
-                    </div>
-                    <div className="text-[10px] text-indigo-500">Vytěžit z PDF nebo obrázku faktury</div>
-                  </div>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* IKONKOVÉ TLAČÍTKO: EXPORT (s rozbalovací nabídkou dle požadavku) */}
-          <div className="relative z-40">
-            <button
-              onClick={() => {
-                setShowExportDropdown(!showExportDropdown);
-                setShowImportDropdown(false);
-              }}
-              title="Exportovat data (Excel, CSV)"
-              className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer ${showExportDropdown
-                ? "bg-blue-50 text-[#1e60f0] border-blue-300"
-                : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
-                }`}
-            >
-              <Download className="w-3.5 h-3.5" />
-            </button>
-
-            {showExportDropdown && (
-                <div className="absolute right-0 mt-1 w-64 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 text-xs animate-in fade-in">
-                  <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-between">
-                    <span>Možnosti exportu</span>
-                    {selectedRecordIds.length > 0 && (
-                      <span className="text-blue-600 font-bold text-[9px] bg-blue-50 px-1.5 py-0.5 rounded">
-                        {selectedRecordIds.length} vybráno
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    onClick={() => {
-                      setShowExportDropdown(false);
-                      handleExportExcel();
-                    }}
-                    className="w-full text-left px-3.5 py-2 hover:bg-slate-50 flex items-center gap-3 text-slate-700 transition-colors"
-                  >
-                    <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <div>
-                      <div className="font-semibold text-slate-800">
-                        Export do Excelu (.xlsx)
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        {selectedRecordIds.length > 0
-                          ? `Exportuje ${selectedRecordIds.length} vybraných řádků`
-                          : `Všech ${filteredAndSortedRecords.length} záznamů v tabulce`}
-                      </div>
-                    </div>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setShowExportDropdown(false);
-                      handleExportCsv();
-                    }}
-                    className="w-full text-left px-3.5 py-2 hover:bg-slate-50 flex items-center gap-3 text-slate-700 transition-colors"
-                  >
-                    <FileText className="w-4 h-4 text-blue-600 shrink-0" />
-                    <div>
-                      <div className="font-semibold text-slate-800">Export do CSV</div>
-                      <div className="text-[10px] text-slate-400">
-                        {selectedRecordIds.length > 0
-                          ? `Exportuje ${selectedRecordIds.length} vybraných řádků`
-                          : `UTF-8 formát s českou diakritikou`}
-                      </div>
-                    </div>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Zveřejnit webový formulář (Iframe & Veřejný odkaz) */}
-            {userPermissions.canManageSchema && (
-              <button
-                type="button"
-                onClick={() => setShowIframeModal(true)}
-                title={
-                  isFormPublic
-                    ? "Veřejný webový formulář je aktivní – zobrazit odkaz a Iframe"
-                    : "Zveřejnit webový formulář (Iframe & Veřejný odkaz)"
-                }
-                className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer relative ${
-                  isFormPublic
-                    ? "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-300"
-                    : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200"
-                }`}
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                {isFormPublic && (
-                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-emerald-500 rounded-full border-2 border-white" />
-                )}
-              </button>
-            )}
-
-            {/* Podmíněné formátování */}
-            <button
-              type="button"
-              onClick={() => setShowFormattingModal(true)}
-              title={
-                formattingRules.length > 0
-                  ? `Podmíněné formátování (${formattingRules.length} aktivních pravidel)`
-                  : "Podmíněné formátování"
-              }
-              className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer relative ${
-                formattingRules.length > 0
-                  ? "bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-300"
-                  : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200"
-              }`}
-            >
-              <Palette className="w-3.5 h-3.5" />
-              {formattingRules.length > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 bg-amber-500 text-white rounded-full text-[9px] font-bold flex items-center justify-center shadow-xs">
-                  {formattingRules.length}
-                </span>
-              )}
-            </button>
-
-            {/* Rychlé zobrazení / skrytí sloupců v tabulce */}
-            <div className="relative z-40">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowColumnVisibilityDropdown(!showColumnVisibilityDropdown);
-                  setShowExportDropdown(false);
-                  setShowImportDropdown(false);
-                }}
-                title={`Zobrazit / skrýt sloupce v tabulce (${visibleColumns.length}/${columns.length})`}
-                className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer ${
-                  hiddenColumnKeys.length > 0
-                    ? "bg-blue-50 text-[#1e60f0] border-blue-300"
-                    : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200"
-                }`}
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-              </button>
-
-              {showColumnVisibilityDropdown && (
-                <div className="absolute right-0 mt-1 w-60 bg-white rounded-xl shadow-xl border border-slate-200 p-2 z-50 text-xs animate-in fade-in space-y-1.5">
-                  <div className="flex items-center justify-between pb-1.5 border-b border-slate-100 px-1 text-[11px] font-bold text-slate-500 uppercase">
-                    <span>Sloupce ({visibleColumns.length}/{columns.length})</span>
-                    <button
-                      type="button"
-                      onClick={() => setHiddenColumnKeys([])}
-                      className="text-blue-600 hover:underline text-[10px] font-semibold cursor-pointer"
-                    >
-                      Zobrazit vše
-                    </button>
-                  </div>
-                  <div className="max-h-56 overflow-y-auto space-y-0.5 pr-0.5">
-                    {columns.map((c) => {
-                      const isHidden = hiddenColumnKeys.includes(c.key);
-                      return (
-                        <label
-                          key={c.id}
-                          className="flex items-center justify-between px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer transition-colors select-none"
-                        >
-                          <div className="flex items-center gap-2 truncate">
-                            <input
-                              type="checkbox"
-                              checked={!isHidden}
-                              onChange={(e) => {
-                                if (e.target.checked) {
-                                  setHiddenColumnKeys(hiddenColumnKeys.filter((k) => k !== c.key));
-                                } else {
-                                  setHiddenColumnKeys([...hiddenColumnKeys, c.key]);
-                                }
-                              }}
-                              className="w-3.5 h-3.5 rounded text-[#1e60f0] cursor-pointer"
-                            />
-                            <span className="truncate">{c.label}</span>
-                          </div>
-                          {isHidden ? (
-                            <EyeOff className="w-3 h-3 text-slate-400 shrink-0" />
-                          ) : (
-                            <Eye className="w-3 h-3 text-blue-600 shrink-0" />
-                          )}
-                        </label>
-                      );
-                    })}
-                  </div>
-
-                  {userPermissions.canManageSchema && (
-                    <div className="pt-2 border-t border-slate-100 mt-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowColumnVisibilityDropdown(false);
-                          setNewColLabel("");
-                          setNewColKey("");
-                          setIsNewColKeyManual(false);
-                          setShowAddColumnModal(true);
-                        }}
-                        className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-semibold rounded transition-colors cursor-pointer"
-                      >
-                        <Plus className="w-3 h-3" /> Přidat nový sloupec
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Centrum nápovědy & Klávesové zkratky */}
-            <button
-              type="button"
-              onClick={() => setShowHelpModal(true)}
-              title="Centrum nápovědy a klávesové zkratky (?)"
-              className="w-8 h-8 rounded-lg border bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-800 border-slate-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
-            >
-              <HelpCircle className="w-3.5 h-3.5 text-blue-600" />
-            </button>
-
-            {/* Widgety přepínač / přidat */}
-            {widgets.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => setIsWidgetsCollapsed(!isWidgetsCollapsed)}
-                title={isWidgetsCollapsed ? `Rozbalit widgety (${widgets.length})` : "Sbalit widgety pro maximální výšku tabulky"}
-                className={`h-8 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer ${
-                  !isWidgetsCollapsed
-                    ? "bg-blue-50 text-blue-700 border-blue-200"
-                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
-                }`}
-              >
-                <Flame className="w-3.5 h-3.5 text-amber-500" />
-                <span className="hidden md:inline">Widgety</span>
-                <span className="text-[10px] bg-slate-100 text-slate-600 px-1 py-0.2 rounded font-mono">
-                  {widgets.length}
-                </span>
-                {isWidgetsCollapsed ? <ChevronDown className="w-3 h-3 text-slate-400" /> : <ChevronUp className="w-3 h-3 text-blue-600" />}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingWidget(null);
-                  setIsWidgetModalOpen(true);
-                }}
-                title="Přidat nový widget (metrika, HTML banner, rychlá akce)"
-                className="h-8 px-2.5 rounded-lg border bg-white hover:bg-slate-100 text-slate-700 border-slate-200 flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer text-xs font-semibold"
-              >
-                <Plus className="w-3.5 h-3.5 text-blue-600" />
-                <span className="hidden md:inline">Přidat widget</span>
-              </button>
-            )}
-
-            {/* Veřejné REST API & AI napojení pro tabulku */}
-            <button
-              type="button"
-              onClick={() => setShowApiModal(true)}
-              title="Veřejné REST API a tokeny pro ChatGPT, Claude a externí integrace"
-              className="h-8 px-2.5 rounded-lg border bg-white hover:bg-slate-100 text-slate-700 border-slate-200 flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer text-xs font-semibold"
-            >
-              <Code className="w-3.5 h-3.5 text-emerald-600" />
-              <span className="hidden sm:inline">API</span>
-            </button>
-
-          {/* Přepínače zobrazení (Grid, Calendar, Kanban, List, Maximize) */}
-          <div className="flex items-center border border-slate-200 rounded-lg overflow-hidden bg-white shadow-sm">
-            <button
-              type="button"
-              onClick={() => setActiveView("GRID")}
-              title="Tabulkové zobrazení"
-              className={`p-1.5 transition-colors cursor-pointer ${activeView === "GRID"
-                ? "bg-[#eaf2ff] text-[#1e60f0] font-bold"
-                : "text-slate-400 hover:text-slate-700 hover:bg-slate-50"
-                }`}
-            >
-              <Grid className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView("CALENDAR")}
-              title="Kalendářní zobrazení"
-              className={`p-1.5 transition-colors cursor-pointer ${activeView === "CALENDAR"
-                ? "bg-[#eaf2ff] text-[#1e60f0] font-bold"
-                : "text-slate-400 hover:text-slate-700 hover:bg-slate-50"
-                }`}
-            >
-              <Calendar className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView("KANBAN")}
-              title="Kanban zobrazení"
-              className={`p-1.5 transition-colors cursor-pointer ${activeView === "KANBAN"
-                ? "bg-[#eaf2ff] text-[#1e60f0] font-bold"
-                : "text-slate-400 hover:text-slate-700 hover:bg-slate-50"
-                }`}
-            >
-              <Kanban className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView("GRID")}
-              title="Mřížkové zobrazení"
-              className={`p-1.5 transition-colors cursor-pointer ${activeView === "GRID"
-                ? "bg-[#eaf2ff] text-[#1e60f0] font-bold"
-                : "text-slate-400 hover:text-slate-700 hover:bg-slate-50"
-                }`}
-            >
-              <List className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (!document.fullscreenElement) {
-                  document.documentElement.requestFullscreen?.();
-                } else {
-                  document.exitFullscreen?.();
-                }
-              }}
-              title="Celá obrazovka"
-              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-        {/* 3. HLAVNÍ OBSAH POHLEDU (TABULKA / KANBAN / KALENDÁŘ) */}
+      {/* 3. HLAVNÍ OBSAH POHLEDU (TABULKA / KANBAN / KALENDÁŘ) */}
         {columns.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center p-12 text-center my-auto min-h-[450px]">
             <div className="w-16 h-16 rounded-2xl bg-orange-50 border border-orange-100 flex items-center justify-center text-orange-600 mb-4 shadow-xs">
@@ -3126,181 +2141,23 @@ export default function TableViewClient({
 
                           {visibleColumns.map((col) => {
                             const val = (record.data as Record<string, unknown>)?.[col.key] ?? (record as any)[col.key];
-                            const isStatusCol = col.key.toLowerCase().includes("stav") || col.key.toLowerCase().includes("status");
-                            const isPriorityCol = col.key.toLowerCase().includes("priorit");
-                            const rawOpts = (col.config as any)?.options;
-                            const selectOptions: SelectOption[] = Array.isArray(rawOpts)
-                              ? rawOpts.map((o: any, idx: number) => {
-                                  if (typeof o === "string") {
-                                    return { id: o, label: o, color: undefined };
-                                  }
-                                  return {
-                                    id: o?.id || o?.label || `opt_${idx}`,
-                                    label: o?.label || String(o),
-                                    color: o?.color,
-                                  };
-                                })
-                              : [];
-                            const colConfig = (col.config as any) || {};
-                            const badgeShape = colConfig.badgeShape || "circle";
-                            const badgeStyle = colConfig.badgeStyle || "subtle";
-                            const badgeDisplayType = colConfig.badgeDisplayType;
-                            const colWidth = columnWidths[col.key];
-                            const cellStyle = cellStyles[col.key];
-
                             return (
-                              <td
+                              <TableCell
                                 key={col.id}
-                                style={{
-                                  width: colWidth ? `${colWidth}px` : undefined,
-                                  maxWidth: colWidth ? `${colWidth}px` : undefined,
-                                  ...(cellStyle || {}),
+                                col={col}
+                                val={val}
+                                record={record}
+                                allTables={allTables}
+                                columnWidth={columnWidths[col.key]}
+                                cellStyle={cellStyles[col.key]}
+                                userPermissions={userPermissions}
+                                onCellChange={handleCellChange}
+                                onOpenDetail={(rec) => {
+                                  setSelectedRecordForDetail(rec);
+                                  setIsDetailModalOpen(true);
                                 }}
-                                className="py-2 px-3 border-r border-slate-200 text-xs overflow-hidden"
-                                onClick={(e) => {
-                                  const input = e.currentTarget.querySelector("input, select, textarea") as HTMLElement | null;
-                                  if (input && e.target !== input) {
-                                    input.focus();
-                                  }
-                                }}
-                              >
-                                {col.type === "CHECKBOX" ? (
-                                  <div
-                                    className="flex items-center justify-center py-1 cursor-pointer w-full h-full"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleCellChange(record.id, col.key, !val);
-                                    }}
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      checked={!!val}
-                                      readOnly
-                                      className="w-5 h-5 rounded text-[#1e60f0] accent-[#1e60f0] pointer-events-none"
-                                    />
-                                  </div>
-                                ) : isPriorityCol ? (
-                                  /* Styl priorit: TOP s plamínkem, MED s lístkem */
-                                  <div className="flex items-center gap-1.5">
-                                    {String(val).toUpperCase().includes("TOP") || String(val).toUpperCase().includes("HIGH") ? (
-                                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600">
-                                        <Flame className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
-                                        <span>TOP</span>
-                                      </span>
-                                    ) : String(val).toUpperCase().includes("MED") || String(val).toUpperCase().includes("STŘEDNÍ") ? (
-                                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600">
-                                        <Leaf className="w-3.5 h-3.5 text-emerald-500 fill-emerald-500" />
-                                        <span>MED</span>
-                                      </span>
-                                    ) : (
-                                      <span className="text-slate-500 text-xs">{String(val || "")}</span>
-                                    )}
-                                  </div>
-                                ) : col.type === "SELECT" || isStatusCol || selectOptions.length > 0 ? (
-                                  /* Barevný štítek s odrážkou (kruh/čtverec) nebo pozadím dle konfigurace */
-                                  <SelectBadge
-                                    value={val !== undefined && val !== null ? String(val) : ""}
-                                    options={selectOptions}
-                                    badgeShape={badgeShape}
-                                    badgeStyle={badgeStyle}
-                                    badgeDisplayType={badgeDisplayType}
-                                    onChange={(newVal) => handleCellChange(record.id, col.key, newVal)}
-                                  />
-                                ) : col.type === "FILE" ? (
-                                  val ? (
-                                    <div className="flex items-center">
-                                      <a
-                                        href={String(val)}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        onClick={(e) => e.stopPropagation()}
-                                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-medium transition-colors max-w-[180px] truncate"
-                                        title={String(val)}
-                                      >
-                                        <Paperclip className="w-3 h-3 shrink-0" />
-                                        <span className="truncate">
-                                          {(() => {
-                                            const s = String(val);
-                                            if (s.startsWith("data:")) return "Soubor";
-                                            try {
-                                              const u = new URL(s, "http://localhost");
-                                              const p = u.pathname.substring(u.pathname.lastIndexOf("/") + 1);
-                                              return p || s;
-                                            } catch {
-                                              return s;
-                                            }
-                                          })()}
-                                        </span>
-                                      </a>
-                                    </div>
-                                  ) : (
-                                    <span className="text-[10px] text-slate-300 italic">—</span>
-                                  )
-                                ) : col.type === "IMAGE" ? (
-                                  val ? (
-                                    <div className="flex items-center">
-                                      <img
-                                        src={String(val)}
-                                        alt={col.label}
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setLightboxImage(String(val));
-                                        }}
-                                        className="w-7 h-7 rounded-md object-cover border border-slate-200 shadow-2xs hover:scale-125 transition-transform cursor-pointer"
-                                        title="Kliknutím zobrazíte celý obrázek"
-                                      />
-                                    </div>
-                                  ) : (
-                                    <span className="text-[10px] text-slate-300 italic">—</span>
-                                  )
-                                ) : col.type === "URL" || (typeof val === "string" && (val.startsWith("http://") || val.startsWith("https://"))) ? (
-                                  <a
-                                    href={String(val)}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    onClick={(e) => e.stopPropagation()}
-                                    className="text-[#1e60f0] hover:underline flex items-center gap-1 truncate max-w-full"
-                                    title={String(val)}
-                                  >
-                                    <Globe className="w-3 h-3 shrink-0" />
-                                    <span className="truncate">{String(val)}</span>
-                                  </a>
-                                ) : col.type === "LONG_TEXT" ? (
-                                  <div
-                                    className="truncate max-w-[220px] text-slate-700 select-text"
-                                    title={String(val || "")}
-                                  >
-                                    {String(val || "")}
-                                  </div>
-                                ) : col.type === "DATE" ? (
-                                  <DateCell
-                                    value={val}
-                                    disabled={!userPermissions.canUpdate}
-                                    onChange={(newVal) => handleCellChange(record.id, col.key, newVal)}
-                                  />
-                                ) : (
-                                  <input
-                                    type={
-                                      col.type === "NUMBER" || col.type === "CURRENCY" ? "number" : "text"
-                                    }
-                                    value={val !== undefined && val !== null ? String(val) : ""}
-                                    onClick={(e) => e.stopPropagation()}
-                                    onChange={(e) =>
-                                      handleCellChange(
-                                        record.id,
-                                        col.key,
-                                        col.type === "NUMBER" || col.type === "CURRENCY"
-                                          ? Number(e.target.value)
-                                          : e.target.value
-                                      )
-                                    }
-                                    className={`w-full text-xs py-1 px-2 rounded border border-transparent hover:border-slate-300 focus:border-[#1e60f0] bg-transparent ${col.type === "CURRENCY" || col.type === "NUMBER"
-                                      ? "text-right font-mono"
-                                      : ""
-                                      }`}
-                                  />
-                                )}
-                              </td>
+                                onOpenLightbox={(img) => setLightboxImage(img)}
+                              />
                             );
                           })}
                         </tr>
@@ -3337,121 +2194,27 @@ export default function TableViewClient({
             </div>
           </div>
 
-          {/* 4. FOOTER (Patička: Odstranit filtr, Stránkování, Počet řádků, Součty Σ) */}
-          <div className="bg-white border-t border-slate-200 px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0 text-xs text-slate-600 select-none">
-            {/* Vlevo: Tlačítko Odstranit filtr */}
-            <button
-              onClick={() => {
-                setGlobalSearch("");
-                setStatusFilter("ALL");
-                setColumnFilters({});
-                setPageIndex(1);
-              }}
-              disabled={activeFilterCount === 0}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors border ${activeFilterCount > 0
-                ? "bg-[#eaf2ff] hover:bg-[#d8e8ff] text-[#1e60f0] border-[#c3daf9] shadow-sm cursor-pointer"
-                : "bg-slate-100 text-slate-400 border-slate-200 cursor-default opacity-60"
-                }`}
-            >
-              <span className="w-3.5 h-3.5 rounded-full border border-current flex items-center justify-center text-[9px] font-bold">
-                ⊙
-              </span>
-              <span>Odstranit filtr</span>
-            </button>
-
-            {/* Uprostřed: Stránkování |< < 1 2 > >|  25 v  Počet řádků: X */}
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => setPageIndex(1)}
-                  disabled={pageIndex <= 1}
-                  title="První strana"
-                  className="p-1 rounded hover:bg-slate-100 text-slate-500 disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer"
-                >
-                  <ChevronsLeft className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => setPageIndex((p) => Math.max(1, p - 1))}
-                  disabled={pageIndex <= 1}
-                  title="Předchozí strana"
-                  className="p-1 rounded hover:bg-slate-100 text-slate-500 disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-
-                {/* Čísla stránek */}
-                {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
-                  let pNum = i + 1;
-                  if (totalPages > 5 && pageIndex > 3) {
-                    pNum = Math.min(pageIndex - 2 + i, totalPages - (4 - i));
-                  }
-                  return (
-                    <button
-                      key={pNum}
-                      onClick={() => setPageIndex(pNum)}
-                      className={`w-7 h-7 rounded text-xs font-semibold transition-colors cursor-pointer ${pageIndex === pNum
-                        ? "bg-[#eaf2ff] text-[#1e60f0] font-bold border border-[#c3daf9]"
-                        : "text-slate-600 hover:bg-slate-100"
-                        }`}
-                    >
-                      {pNum}
-                    </button>
-                  );
-                })}
-
-                <button
-                  onClick={() => setPageIndex((p) => Math.min(totalPages, p + 1))}
-                  disabled={pageIndex >= totalPages}
-                  title="Další strana"
-                  className="p-1 rounded hover:bg-slate-100 text-slate-500 disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => setPageIndex(totalPages)}
-                  disabled={pageIndex >= totalPages}
-                  title="Poslední strana"
-                  className="p-1 rounded hover:bg-slate-100 text-slate-500 disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer"
-                >
-                  <ChevronsRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Volba počtu řádků na stranu */}
-              <div className="flex items-center gap-1.5">
-                <select
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
-                    setPageIndex(1);
-                  }}
-                  className="px-2 py-1 text-xs bg-white border border-slate-300 rounded hover:border-slate-400 focus:outline-none cursor-pointer"
-                >
-                  <option value={10}>10</option>
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
-                  <option value={100}>100</option>
-                </select>
-                <span className="text-slate-500 text-xs">
-                  Počet řádků: <strong className="text-slate-800">{filteredAndSortedRecords.length}</strong>
-                </span>
-              </div>
-            </div>
-
-            {/* Vpravo: Tlačítko součtů Σ */}
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setShowTotals(!showTotals)}
-                title="Přepnout zobrazení součtů (Σ)"
-                className={`w-7 h-7 rounded text-sm font-bold flex items-center justify-center transition-colors border cursor-pointer ${showTotals
-                  ? "bg-[#eaf2ff] text-[#1e60f0] border-[#c3daf9]"
-                  : "bg-white text-slate-500 border-slate-200 hover:bg-slate-100"
-                  }`}
-              >
-                Σ
-              </button>
-            </div>
-          </div>
+          {/* 4. FOOTER */}
+          <TableFooter
+            pageIndex={pageIndex}
+            totalPages={totalPages}
+            pageSize={pageSize}
+            totalRecords={filteredAndSortedRecords.length}
+            activeFilterCount={activeFilterCount}
+            showTotals={showTotals}
+            onPageChange={(p) => setPageIndex(p)}
+            onPageSizeChange={(s) => {
+              setPageSize(s);
+              setPageIndex(1);
+            }}
+            onClearFilters={() => {
+              setGlobalSearch("");
+              setStatusFilter("ALL");
+              setColumnFilters({});
+              setPageIndex(1);
+            }}
+            onToggleTotals={() => setShowTotals(!showTotals)}
+          />
         </>
       ) : activeView === "KANBAN" ? (
         <KanbanView
@@ -3557,6 +2320,8 @@ export default function TableViewClient({
             record={selectedRecordForDetail}
             table={table}
             columns={columns}
+            allTables={allTables}
+            linkedChildTables={linkedChildTables}
             workspaceSlug={workspaceSlug}
             appId={appId}
             badgeShape={badgeShape}
@@ -3569,633 +2334,53 @@ export default function TableViewClient({
       }
 
       {/* 4. PLOVOUCÍ LIŠTA PRO HROMADNÉ ULOŽENÍ NEBO ZAHOZENÍ ZMĚN (DIRTY STATE) */}
-      {
-        Object.keys(dirtyChanges).length > 0 && (
-          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 backdrop-blur-md text-white px-5 py-3 rounded-2xl shadow-2xl border border-slate-700/80 flex items-center gap-4 animate-in fade-in slide-in-from-bottom-5">
-            <div className="flex items-center gap-2.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shadow-sm shadow-amber-400" />
-              <span className="text-xs font-semibold text-slate-100">
-                Máte <strong className="text-amber-300 font-bold">{Object.keys(dirtyChanges).length}</strong>{" "}
-                {Object.keys(dirtyChanges).length === 1
-                  ? "neuložený řádek"
-                  : Object.keys(dirtyChanges).length < 5
-                    ? "neuložené řádky"
-                    : "neuložených řádků"}
-              </span>
-            </div>
+      <TableDirtyBar
+        dirtyCount={Object.keys(dirtyChanges).length}
+        savingBatch={savingBatch}
+        onDiscard={handleDiscardChanges}
+        onSave={handleSaveBatch}
+      />
 
-            <div className="h-4 w-px bg-slate-700" />
+      {/* 5. MODÁLY */}
+      <OcrModal
+        isOpen={showOcrModal}
+        onClose={() => setShowOcrModal(false)}
+        onSaveRecord={handleSaveOcrRecord}
+      />
 
-            <button
-              onClick={handleDiscardChanges}
-              disabled={savingBatch}
-              className="px-3 py-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-colors font-medium flex items-center gap-1.5"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Zahodit změny</span>
-            </button>
+      <AddColumnModal
+        isOpen={showAddColumnModal}
+        onClose={() => setShowAddColumnModal(false)}
+        existingKeys={columns.map((c) => c.key)}
+        onCreateColumn={handleCreateColumn}
+      />
 
-            <button
-              onClick={handleSaveBatch}
-              disabled={savingBatch}
-              className="px-4 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors font-bold shadow-md shadow-emerald-900/50 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-            >
-              {savingBatch ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Ukládám...
-                </>
-              ) : (
-                <>
-                  <Save className="w-3.5 h-3.5" /> Uložit všechny změny
-                </>
-              )}
-            </button>
-          </div>
-        )
-      }
+      <ImportModal
+        isOpen={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        tableId={table.id}
+        onImportSuccess={() => {
+          showToast("Import dat proběhl úspěšně!", "success");
+          fetch(`/api/tables/${table.id}/records`)
+            .then((r) => r.json())
+            .then((d) => setRecords(d.records || []));
+        }}
+      />
 
-      {/* 5. MODÁLNÍ OKNO: OCR VYTĚŽOVÁNÍ FAKTUR Z PDF / OBRÁZKU */}
-      {
-        showOcrModal && (
-          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden">
-              <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-indigo-50/60">
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <ScanText className="w-4 h-4 text-indigo-600" /> Vytěžování faktury z PDF nebo obrázku (OCR)
-                </h3>
-                <button
-                  onClick={() => {
-                    setShowOcrModal(false);
-                    setOcrResult(null);
-                  }}
-                  className="text-slate-400 hover:text-slate-600"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="p-6 space-y-4 text-xs">
-                {!ocrResult ? (
-                  <form onSubmit={handleOcrUpload} className="space-y-4">
-                    <p className="text-slate-600 leading-relaxed">
-                      Nahrajte fakturu ve formátu <strong>PDF</strong> nebo jako sken / fotografii (
-                      <strong>JPG, PNG</strong>). Systém automaticky vytěží dodavatele, IČO, číslo
-                      dokladu, variabilní symbol, částku a datum splatnosti.
-                    </p>
-
-                    <div className="border-2 border-dashed border-indigo-200 rounded-xl p-8 text-center bg-indigo-50/30 hover:border-indigo-400 transition-colors">
-                      <input
-                        type="file"
-                        accept=".pdf, .png, .jpg, .jpeg"
-                        onChange={(e) => setOcrFile(e.target.files?.[0] || null)}
-                        className="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-100 file:text-indigo-800 hover:file:bg-indigo-200 cursor-pointer"
-                      />
-                    </div>
-
-                    <div className="flex justify-end gap-2 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowOcrModal(false)}
-                        className="px-3 py-2 text-slate-600 hover:bg-slate-100 rounded-lg font-semibold"
-                      >
-                        Zrušit
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={!ocrFile || ocrLoading}
-                        className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold transition-colors disabled:opacity-50 flex items-center gap-1.5"
-                      >
-                        {ocrLoading ? (
-                          <>
-                            <Loader2 className="w-4 h-4 animate-spin" /> Vytěžuji text a fakturu...
-                          </>
-                        ) : (
-                          <>
-                            <Sparkles className="w-4 h-4" /> Spustit vytěžení faktury
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  /* Náhled vytěžených dat */
-                  <div className="space-y-4">
-                    <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg flex items-center justify-between">
-                      <span className="font-semibold">
-                        Faktura úspěšně vytěžena! Zkontrolujte hodnoty před uložením:
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
-                      <div>
-                        <span className="text-[10px] uppercase font-bold text-slate-400">Dodavatel</span>
-                        <input
-                          type="text"
-                          value={ocrResult.supplier}
-                          onChange={(e) => setOcrResult({ ...ocrResult, supplier: e.target.value })}
-                          className="w-full p-1.5 bg-white border rounded text-xs font-semibold mt-0.5"
-                        />
-                      </div>
-
-                      <div>
-                        <span className="text-[10px] uppercase font-bold text-slate-400">Číslo faktury</span>
-                        <input
-                          type="text"
-                          value={ocrResult.invoiceNumber}
-                          onChange={(e) => setOcrResult({ ...ocrResult, invoiceNumber: e.target.value })}
-                          className="w-full p-1.5 bg-white border rounded text-xs font-semibold mt-0.5"
-                        />
-                      </div>
-
-                      <div>
-                        <span className="text-[10px] uppercase font-bold text-slate-400">IČO</span>
-                        <input
-                          type="text"
-                          value={ocrResult.ico}
-                          onChange={(e) => setOcrResult({ ...ocrResult, ico: e.target.value })}
-                          className="w-full p-1.5 bg-white border rounded text-xs font-semibold mt-0.5"
-                        />
-                      </div>
-
-                      <div>
-                        <span className="text-[10px] uppercase font-bold text-slate-400">Částka k úhradě</span>
-                        <input
-                          type="number"
-                          value={ocrResult.totalAmount}
-                          onChange={(e) => setOcrResult({ ...ocrResult, totalAmount: Number(e.target.value) })}
-                          className="w-full p-1.5 bg-white border rounded text-xs font-bold text-blue-600 mt-0.5"
-                        />
-                      </div>
-
-                      <div>
-                        <span className="text-[10px] uppercase font-bold text-slate-400">Splatnost</span>
-                        <input
-                          type="date"
-                          value={ocrResult.dueDate}
-                          onChange={(e) => setOcrResult({ ...ocrResult, dueDate: e.target.value })}
-                          className="w-full p-1.5 bg-white border rounded text-xs mt-0.5"
-                        />
-                      </div>
-
-                      <div>
-                        <span className="text-[10px] uppercase font-bold text-slate-400">Variabilní symbol</span>
-                        <input
-                          type="text"
-                          value={ocrResult.variableSymbol}
-                          onChange={(e) => setOcrResult({ ...ocrResult, variableSymbol: e.target.value })}
-                          className="w-full p-1.5 bg-white border rounded text-xs mt-0.5"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex justify-between items-center pt-2 border-t">
-                      <button
-                        type="button"
-                        onClick={() => setOcrResult(null)}
-                        className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 rounded-lg font-semibold"
-                      >
-                        Zpět k výběru souboru
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleSaveOcrRecord}
-                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold shadow-sm transition-colors flex items-center gap-1.5"
-                      >
-                        <Check className="w-4 h-4" /> Uložit do tabulky
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )
-      }
-
-      {/* Modál: Přidat nový sloupec */}
-      {
-        showAddColumnModal && (
-          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-sm w-full shadow-2xl border border-slate-200 overflow-hidden">
-              <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                  <SlidersHorizontal className="w-4 h-4 text-blue-600" /> Přidat nový sloupec
-                </h3>
-                <button
-                  onClick={() => setShowAddColumnModal(false)}
-                  className="text-slate-400 hover:text-slate-600"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleCreateColumn} className="p-5 space-y-4 text-xs">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Název sloupce</label>
-                  <input
-                    type="text"
-                    required
-                    value={newColLabel}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setNewColLabel(val);
-                      if (!isNewColKeyManual) {
-                        const existingKeys = new Set(columns.map((c) => c.key));
-                        setNewColKey(generateUniqueColumnKey(slugifyColumnKey(val), existingKeys));
-                      }
-                    }}
-                    placeholder="např. Telefon, Množství..."
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block font-semibold text-slate-700">Systémový klíč (Key)</label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsNewColKeyManual(false);
-                        const existingKeys = new Set(columns.map((c) => c.key));
-                        setNewColKey(generateUniqueColumnKey(slugifyColumnKey(newColLabel), existingKeys));
-                      }}
-                      className="text-[10px] text-blue-600 hover:text-blue-700 hover:underline flex items-center gap-1 cursor-pointer"
-                      title="Vygenerovat klíč automaticky z názvu"
-                    >
-                      <Sparkles className="w-2.5 h-2.5" /> Generovat z názvu
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    value={newColKey}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      setNewColKey(v);
-                      setIsNewColKeyManual(!!v.trim());
-                    }}
-                    placeholder="např. fld_telefon"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none font-mono text-xs bg-slate-50"
-                  />
-                  <p className="text-[10px] text-slate-400 mt-1">
-                    Identifikátor pole pro databázi a API (např. <code>fld_telefon</code>)
-                  </p>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Datový typ</label>
-                  <select
-                    value={newColType}
-                    onChange={(e) => setNewColType(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white"
-                  >
-                    <option value="TEXT">Krátký text</option>
-                    <option value="LONG_TEXT">Dlouhý text / Poznámka</option>
-                    <option value="NUMBER">Číslo</option>
-                    <option value="CURRENCY">Měna (Kč / €)</option>
-                    <option value="DATE">Datum</option>
-                    <option value="CHECKBOX">Přepínač (Ano / Ne)</option>
-                    <option value="FILE">Soubor / Dokument (PDF, atd.)</option>
-                    <option value="IMAGE">Obrázek</option>
-                    <option value="URL">Webový odkaz (URL)</option>
-                  </select>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    id="req_cb"
-                    checked={newColRequired}
-                    onChange={(e) => setNewColRequired(e.target.checked)}
-                    className="w-4 h-4 rounded text-blue-600"
-                  />
-                  <label htmlFor="req_cb" className="text-slate-700 font-medium">
-                    Povinné pole
-                  </label>
-                </div>
-
-                <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowAddColumnModal(false)}
-                    className="px-3 py-2 text-slate-600 hover:bg-slate-100 rounded-lg font-semibold"
-                  >
-                    Zrušit
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold transition-colors"
-                  >
-                    Uložit sloupec
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )
-      }
-
-      {/* Modál: Import z Excelu */}
-      {
-        showImportModal && (
-          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
-              <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                  <Upload className="w-4 h-4 text-emerald-600" /> Importovat data z Excelu (.xlsx)
-                </h3>
-                <button
-                  onClick={() => setShowImportModal(false)}
-                  className="text-slate-400 hover:text-slate-600"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleImportSubmit} className="p-5 space-y-4 text-xs">
-                <p className="text-slate-600">
-                  Vyberte soubor <strong>.xlsx</strong> nebo <strong>.csv</strong>. Systém automaticky
-                  spáruje sloupce podle názvů v hlavičce.
-                </p>
-
-                {importMsg && (
-                  <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-xs">
-                    {importMsg}
-                  </div>
-                )}
-
-                <div className="border-2 border-dashed border-slate-300 rounded-xl p-6 text-center hover:border-emerald-500 transition-colors bg-slate-50">
-                  <input
-                    type="file"
-                    accept=".xlsx, .xls, .csv"
-                    onChange={(e) => setImportFile(e.target.files?.[0] || null)}
-                    className="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-100 file:text-emerald-800 hover:file:bg-emerald-200 cursor-pointer"
-                  />
-                </div>
-
-                <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowImportModal(false)}
-                    className="px-3 py-2 text-slate-600 hover:bg-slate-100 rounded-lg font-semibold"
-                  >
-                    Zavřít
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={!importFile || importing}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold transition-colors disabled:opacity-50 flex items-center gap-1.5"
-                  >
-                    {importing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    Zahájit import
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-
-      {/* Modál: Zveřejnit webový formulář (Iframe & Veřejný odkaz) */}
-      {showIframeModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col">
-            {/* Hlavička */}
-            <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50 shrink-0">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Share2 className="w-4 h-4 text-emerald-600" /> Zveřejnění webového formuláře na web (Iframe & Odkaz)
-              </h3>
-              <button
-                onClick={() => setShowIframeModal(false)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-200/50 transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-5 text-xs overflow-y-auto">
-              {/* Stavový box (Aktivní / Neaktivní) */}
-              <div
-                className={`p-4 rounded-xl border flex items-center justify-between gap-4 transition-all ${
-                  isFormPublic
-                    ? "bg-emerald-50/70 border-emerald-200 text-emerald-950"
-                    : "bg-slate-50 border-slate-200 text-slate-700"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                      isFormPublic
-                        ? "bg-emerald-600 text-white shadow-sm shadow-emerald-600/20"
-                        : "bg-slate-200 text-slate-500"
-                    }`}
-                  >
-                    <Globe className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="font-bold text-sm flex items-center gap-2">
-                      {isFormPublic ? "Formulář je aktivní a zveřejněný" : "Formulář je aktuálně vypnutý"}
-                      {isFormPublic && (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800">
-                          Veřejný
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] opacity-80 mt-0.5">
-                      {isFormPublic
-                        ? "Návštěvníci mohou odesílat data přímo do vaší tabulky."
-                        : "Odkaz ani Iframe formulář není přístupný veřejnosti."}
-                    </div>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={savingFormShare}
-                  onClick={() => handleTogglePublicForm(!isFormPublic)}
-                  className={`px-4 py-2 rounded-xl font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                    isFormPublic
-                      ? "bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200"
-                      : "bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/20"
-                  }`}
-                >
-                  {savingFormShare ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : isFormPublic ? (
-                    "Zrušit zveřejnění"
-                  ) : (
-                    "Zveřejnit formulář"
-                  )}
-                </button>
-              </div>
-
-              {/* Sekce pro aktivní formulář: Odkaz a Iframe kód */}
-              {isFormPublic && shareToken ? (
-                <>
-                  {/* Přímý odkaz */}
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1.5">
-                      Přímý veřejný odkaz na formulář
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        readOnly
-                        value={`${typeof window !== "undefined" ? window.location.origin : ""}/share/form/${shareToken}`}
-                        className="flex-1 p-2.5 font-mono text-[11px] bg-slate-50 text-slate-800 rounded-lg border border-slate-300 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const url = `${typeof window !== "undefined" ? window.location.origin : ""}/share/form/${shareToken}`;
-                          navigator.clipboard.writeText(url);
-                          showToast("Odkaz zkopírován do schránky!", "success");
-                        }}
-                        className="px-3 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                      >
-                        <Copy className="w-3.5 h-3.5" /> Kopírovat
-                      </button>
-                      <a
-                        href={`/share/form/${shareToken}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-3 py-2.5 bg-blue-50 hover:bg-blue-100 text-[#1e60f0] border border-blue-200 rounded-lg font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                      >
-                        Otevřít <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    </div>
-                  </div>
-
-                  {/* HTML Iframe kód */}
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1.5">
-                      HTML kód pro vložení na web (Iframe – WordPress, Webflow, Shoptet)
-                    </label>
-                    <div className="relative">
-                      <textarea
-                        readOnly
-                        rows={3}
-                        value={iframeSnippet}
-                        className="w-full p-3 font-mono text-[11px] bg-slate-900 text-emerald-400 rounded-xl border border-slate-800 focus:outline-none leading-relaxed"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard.writeText(iframeSnippet);
-                          showToast("HTML kód iframe zkopírován!", "success");
-                        }}
-                        className="absolute top-2.5 right-2.5 px-2.5 py-1.5 bg-white/20 hover:bg-white/30 text-white rounded-lg text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-                      >
-                        <Copy className="w-3 h-3" /> Kopírovat kód
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Přizpůsobení formuláře */}
-                  <div className="pt-3 border-t border-slate-100 space-y-3">
-                    <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600" /> Přizpůsobení formuláře
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1">Nadpis formuláře</label>
-                        <input
-                          type="text"
-                          value={formTitle}
-                          onChange={(e) => setFormTitle(e.target.value)}
-                          placeholder="např. Kontaktní formulář"
-                          className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1">Popis formuláře</label>
-                        <input
-                          type="text"
-                          value={formDescription}
-                          onChange={(e) => setFormDescription(e.target.value)}
-                          placeholder="Instrukce pro vyplnění..."
-                          className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1.5">
-                        Zobrazit pole ve formuláři ({formFields.length}/{columns.length})
-                      </label>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl max-h-36 overflow-y-auto">
-                        {columns.map((c) => {
-                          const isChecked = formFields.includes(c.key);
-                          return (
-                            <label
-                              key={c.id}
-                              className="flex items-center gap-2 text-[11px] text-slate-700 cursor-pointer select-none"
-                            >
-                              <input
-                                type="checkbox"
-                                checked={isChecked}
-                                onChange={(e) => {
-                                  if (e.target.checked) {
-                                    setFormFields([...formFields, c.key]);
-                                  } else {
-                                    setFormFields(formFields.filter((k) => k !== c.key));
-                                  }
-                                }}
-                                className="w-3.5 h-3.5 rounded text-blue-600 cursor-pointer"
-                              />
-                              <span className="truncate">{c.label}</span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="flex justify-end pt-1">
-                      <button
-                        type="button"
-                        disabled={savingFormShare}
-                        onClick={handleSaveFormSettings}
-                        className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                      >
-                        {savingFormShare ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        )}
-                        Uložit nastavení formuláře
-                      </button>
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <div className="text-center py-6 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-3">
-                  <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto">
-                    <Share2 className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h4 className="font-bold text-slate-900">Vytvořte si veřejný webový formulář</h4>
-                    <p className="text-slate-500 text-[11px] max-w-sm mx-auto mt-1 leading-relaxed">
-                      Zveřejněním získáte odkaz a HTML iframe kód. Každý návštěvník vašeho webu bude moci formulář vyplnit a data se automaticky zapíší jako nový záznam do této tabulky.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={savingFormShare}
-                    onClick={() => handleTogglePublicForm(true)}
-                    className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition-all shadow-md shadow-emerald-600/20 inline-flex items-center gap-2 cursor-pointer"
-                  >
-                    {savingFormShare ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Globe className="w-4 h-4" />
-                    )}
-                    Zveřejnit formulář jedním kliknutím
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <EmbedFormModal
+        isOpen={showIframeModal}
+        onClose={() => setShowIframeModal(false)}
+        tableId={table.id}
+        tableName={table.name}
+        columns={columns}
+        isFormPublic={isFormPublic}
+        shareToken={shareToken}
+        onStatusChange={(newStatus, newTok) => {
+          setIsFormPublic(newStatus);
+          if (newTok) setShareToken(newTok);
+        }}
+        onToast={showToast}
+      />
 
       {/* Modál pro hromadnou úpravu vybraných záznamů */}
       <BulkEditModal
@@ -4238,84 +2423,12 @@ export default function TableViewClient({
         }}
       />
 
-      {/* MODÁL: ULOŽIT POHLED */}
-      {showSaveViewModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-              <div className="flex items-center gap-2">
-                <Bookmark className="w-4 h-4 text-[#1e60f0]" />
-                <h3 className="text-sm font-bold text-slate-900">Uložit nastavení zobrazení</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowSaveViewModal(false)}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveAsNewView} className="p-6 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Název pohledu
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="např. Výchozí přehled, Finanční pohled..."
-                  value={saveViewName}
-                  onChange={(e) => setSaveViewName(e.target.value)}
-                  className="w-full text-xs px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-[#1e60f0] focus:ring-1 focus:ring-[#1e60f0]"
-                  autoFocus
-                />
-              </div>
-
-              <div className="bg-blue-50/60 border border-blue-100 rounded-xl p-3 text-[11px] text-slate-600 space-y-1">
-                <div className="font-semibold text-blue-900 flex items-center gap-1.5">
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#1e60f0]" />
-                  <span>Co se do pohledu uloží:</span>
-                </div>
-                <ul className="list-disc list-inside text-slate-600 pl-1 space-y-0.5">
-                  <li>Nastavené šířky všech sloupců</li>
-                  <li>Pořadí sloupců</li>
-                  <li>Skryté a zobrazené sloupce</li>
-                  <li>Aktivní řazení a filtry</li>
-                </ul>
-              </div>
-
-              <label className="flex items-center gap-2.5 text-xs text-slate-700 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={saveViewIsDefault}
-                  onChange={(e) => setSaveViewIsDefault(e.target.checked)}
-                  className="w-4 h-4 rounded text-[#1e60f0] cursor-pointer"
-                />
-                <span className="font-medium">Nastavit jako výchozí pohled pro tabulku</span>
-              </label>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowSaveViewModal(false)}
-                  className="px-3.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-                >
-                  Zrušit
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingView || !saveViewName.trim()}
-                  className="px-4 py-1.5 text-xs font-semibold bg-[#1e60f0] hover:bg-blue-700 text-white rounded-lg shadow-sm transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  {savingView ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                  <span>Uložit pohled</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <SaveViewModal
+        isOpen={showSaveViewModal}
+        onClose={() => setShowSaveViewModal(false)}
+        onSave={handleSaveAsNewView}
+        saving={savingView}
+      />
 
       {/* Modál: Podmíněné formátování */}
       <ConditionalFormattingModal
@@ -4326,247 +2439,24 @@ export default function TableViewClient({
         onSave={handleSaveFormattingRules}
       />
 
-      {/* Lightbox pro náhled celého obrázku ze sloupce */}
-      {lightboxImage && (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in"
-          onClick={() => setLightboxImage(null)}
-        >
-          <div className="relative max-w-4xl max-h-[90vh] bg-transparent">
-            <button
-              onClick={() => setLightboxImage(null)}
-              className="absolute -top-10 right-0 p-2 text-white/80 hover:text-white cursor-pointer"
-            >
-              <X className="w-6 h-6" />
-            </button>
-            <img
-              src={lightboxImage}
-              alt="Plný náhled obrázku"
-              className="max-h-[85vh] max-w-full rounded-xl shadow-2xl object-contain mx-auto"
-              onClick={(e) => e.stopPropagation()}
-            />
-          </div>
-        </div>
-      )}
+      <ImageLightboxModal
+        imageUrl={lightboxImage}
+        onClose={() => setLightboxImage(null)}
+      />
 
-      {/* MODÁL: KLÁVESOVÉ ZKRATKY */}
-      {showShortcutsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in zoom-in-95">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-              <div className="flex items-center gap-2">
-                <Keyboard className="w-5 h-5 text-[#1e60f0]" />
-                <h3 className="text-sm font-bold text-slate-900">Klávesové zkratky v tabulce</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowShortcutsModal(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-6 space-y-3">
-              <p className="text-xs text-slate-500 mb-4">
-                Používejte tyto zkratky pro bleskovou práci s daty a záznamy:
-              </p>
-              <div className="grid grid-cols-1 gap-2.5">
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                  <span className="text-xs font-medium text-slate-700">Uložit všechny rozpracované změny</span>
-                  <div className="flex items-center gap-1">
-                    <kbd className="px-2 py-1 text-[11px] font-mono font-bold bg-white border border-slate-300 rounded shadow-2xs text-slate-800">Ctrl</kbd>
-                    <span className="text-slate-400 text-xs">+</span>
-                    <kbd className="px-2 py-1 text-[11px] font-mono font-bold bg-white border border-slate-300 rounded shadow-2xs text-slate-800">S</kbd>
-                  </div>
-                </div>
+      <ShortcutsModal
+        isOpen={showShortcutsModal}
+        onClose={() => setShowShortcutsModal(false)}
+      />
 
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                  <span className="text-xs font-medium text-slate-700">Rychlé fulltextové vyhledávání</span>
-                  <div className="flex items-center gap-1">
-                    <kbd className="px-2 py-1 text-[11px] font-mono font-bold bg-white border border-slate-300 rounded shadow-2xs text-slate-800">Ctrl</kbd>
-                    <span className="text-slate-400 text-xs">+</span>
-                    <kbd className="px-2 py-1 text-[11px] font-mono font-bold bg-white border border-slate-300 rounded shadow-2xs text-slate-800">F</kbd>
-                    <span className="text-slate-400 text-xs mx-1">nebo</span>
-                    <kbd className="px-2 py-1 text-[11px] font-mono font-bold bg-white border border-slate-300 rounded shadow-2xs text-slate-800">/</kbd>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                  <span className="text-xs font-medium text-slate-700">Přidat nový řádek do tabulky</span>
-                  <div className="flex items-center gap-1">
-                    <kbd className="px-2 py-1 text-[11px] font-mono font-bold bg-white border border-slate-300 rounded shadow-2xs text-slate-800">Ctrl</kbd>
-                    <span className="text-slate-400 text-xs">+</span>
-                    <kbd className="px-2 py-1 text-[11px] font-mono font-bold bg-white border border-slate-300 rounded shadow-2xs text-slate-800">N</kbd>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                  <span className="text-xs font-medium text-slate-700">Rychlý export dat do Excelu</span>
-                  <div className="flex items-center gap-1">
-                    <kbd className="px-2 py-1 text-[11px] font-mono font-bold bg-white border border-slate-300 rounded shadow-2xs text-slate-800">Ctrl</kbd>
-                    <span className="text-slate-400 text-xs">+</span>
-                    <kbd className="px-2 py-1 text-[11px] font-mono font-bold bg-white border border-slate-300 rounded shadow-2xs text-slate-800">E</kbd>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                  <span className="text-xs font-medium text-slate-700">Zrušit výběr / vyčistit hledání / zavřít dialogy</span>
-                  <div className="flex items-center gap-1">
-                    <kbd className="px-2 py-1 text-[11px] font-mono font-bold bg-white border border-slate-300 rounded shadow-2xs text-slate-800">Esc</kbd>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                  <span className="text-xs font-medium text-slate-700">Zobrazit nápovědu klávesových zkratek</span>
-                  <div className="flex items-center gap-1">
-                    <kbd className="px-2 py-1 text-[11px] font-mono font-bold bg-white border border-slate-300 rounded shadow-2xs text-slate-800">?</kbd>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div className="px-6 py-3 bg-slate-50 border-t border-slate-100 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowShortcutsModal(false)}
-                className="px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
-              >
-                Rozumím
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODÁL: VEŘEJNÉ REST API & AI INTEGRACE */}
-      {showApiModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-              <div className="flex items-center gap-2">
-                <Code className="w-4 h-4 text-emerald-600" />
-                <h3 className="text-sm font-bold text-slate-900">
-                  Veřejné REST API & AI Přístup pro &quot;{table.name}&quot;
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowApiModal(false)}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Tuto tabulku můžete plně ovládat a číst přes zabezpečené REST API pomocí svého firemního API tokenu. Vhodné pro napojení ChatGPT Custom GPT, Claude, Make.com, n8n nebo vašich interních skriptů.
-              </p>
-
-              {/* ID Tabulky */}
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  Unikátní ID této tabulky (tableId)
-                </span>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-semibold text-slate-800 select-all">
-                    {table.id}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await navigator.clipboard.writeText(table.id);
-                      showToast("Table ID zkopírováno do schránky", "success");
-                    }}
-                    className="p-1 hover:bg-slate-200 rounded text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
-                    title="Kopírovat ID tabulky"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              {/* REST API Endpoints */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                  Dostupné API endpointy
-                </h4>
-                <div className="space-y-1.5 text-xs font-mono">
-                  <div className="p-2.5 rounded-lg bg-slate-900 text-slate-100 flex items-center justify-between">
-                    <div>
-                      <span className="text-emerald-400 font-bold mr-2">GET</span>
-                      <span className="text-slate-300">/api/v1/tables/{table.id}/records</span>
-                    </div>
-                    <span className="text-[10px] font-sans text-slate-400">Čtení dat</span>
-                  </div>
-
-                  <div className="p-2.5 rounded-lg bg-slate-900 text-slate-100 flex items-center justify-between">
-                    <div>
-                      <span className="text-blue-400 font-bold mr-2">POST</span>
-                      <span className="text-slate-300">/api/v1/tables/{table.id}/records</span>
-                    </div>
-                    <span className="text-[10px] font-sans text-slate-400">Nový záznam</span>
-                  </div>
-
-                  <div className="p-2.5 rounded-lg bg-slate-900 text-slate-100 flex items-center justify-between">
-                    <div>
-                      <span className="text-amber-400 font-bold mr-2">PATCH</span>
-                      <span className="text-slate-300">/api/v1/tables/{table.id}/records/&#123;recordId&#125;</span>
-                    </div>
-                    <span className="text-[10px] font-sans text-slate-400">Úprava záznamu</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Ukázka cURL dotazu */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                    Příklad volání cURL
-                  </h4>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const curlText = `curl -X POST "${typeof window !== "undefined" ? window.location.origin : "http://localhost:3005"}/api/v1/tables/${table.id}/records" \\
-  -H "Authorization: Bearer <VÁŠ_API_TOKEN>" \\
-  -H "Content-Type: application/json" \\
-  -d '{"data": {"${columns[0]?.key || "nazev"}": "Nová hodnota"}}'`;
-                      await navigator.clipboard.writeText(curlText);
-                      showToast("cURL ukázka zkopírována do schránky", "success");
-                    }}
-                    className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer"
-                  >
-                    <Copy className="w-3 h-3" /> Kopírovat cURL
-                  </button>
-                </div>
-                <pre className="p-3 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono overflow-x-auto select-all leading-relaxed">
-{`curl -X POST "${typeof window !== "undefined" ? window.location.origin : "http://localhost:3005"}/api/v1/tables/${table.id}/records" \\
-  -H "Authorization: Bearer <VÁŠ_API_TOKEN>" \\
-  -H "Content-Type: application/json" \\
-  -d '{"data": {"${columns[0]?.key || "nazev"}": "Nová hodnota"}}'`}
-                </pre>
-              </div>
-            </div>
-
-            <div className="px-6 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
-              <Link
-                href={`/${workspaceSlug}/settings`}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800 hover:underline"
-              >
-                <Key className="w-3.5 h-3.5" />
-                <span>Spravovat a vytvořit API klíče v Nastavení</span>
-              </Link>
-
-              <button
-                type="button"
-                onClick={() => setShowApiModal(false)}
-                className="px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
-              >
-                Zavřít
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ApiDocsModal
+        isOpen={showApiModal}
+        onClose={() => setShowApiModal(false)}
+        table={table}
+        columns={columns}
+        workspaceSlug={workspaceSlug}
+        onToast={showToast}
+      />
 
       {/* CENTRUM NÁPOVĚDY A PRŮVODCE SYSTÉMEM */}
       <HelpCenterModal

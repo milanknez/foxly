@@ -74,9 +74,49 @@ export default async function TablePage({
   // Zjistíme, zda existuje formulářový pohled pro veřejný formulář / iframe
   const formView = table.views.find((v) => v.type === "FORM");
 
+  // Načteme všechny tabulky v aplikaci pro relační vazby (Číselníky i podřízené tabulky položek)
+  const allTables = await db.table.findMany({
+    where: { appId },
+    include: {
+      columns: {
+        orderBy: { sortOrder: "asc" },
+      },
+      records: {
+        select: {
+          id: true,
+          data: true,
+        },
+      },
+    },
+    orderBy: { sortOrder: "asc" },
+  });
+
+  // Zjistíme podřízené tabulky (Master-Detail), které mají sloupec typu RELATION ukazující na tuto aktuální tabulku
+  const linkedChildTables = allTables
+    .filter((t) => t.id !== tableId)
+    .map((t) => {
+      const relCol = t.columns.find(
+        (c) => c.type === "RELATION" && (c.config as any)?.targetTableId === tableId
+      );
+      if (!relCol) return null;
+      return {
+        table: {
+          id: t.id,
+          name: t.name,
+          singularName: t.singularName,
+          columns: t.columns,
+        },
+        relationColumnKey: relCol.key,
+        relationColumnLabel: relCol.label,
+      };
+    })
+    .filter(Boolean);
+
   return (
     <TableViewClient
       table={JSON.parse(JSON.stringify(table))}
+      allTables={JSON.parse(JSON.stringify(allTables))}
+      linkedChildTables={JSON.parse(JSON.stringify(linkedChildTables))}
       publicFormShareToken={formView?.isPublic ? formView.shareToken : null}
       initialFormView={formView ? JSON.parse(JSON.stringify(formView)) : null}
       workspaceSlug={workspaceSlug}

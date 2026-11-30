@@ -73,3 +73,47 @@ export async function POST(
     return NextResponse.json({ error: "Chyba při vytváření widgetu" }, { status: 500 });
   }
 }
+
+// Hromadné uložení pořadí a konfigurace widgetů na dashboardu
+export async function PUT(
+  request: Request,
+  { params }: { params: Promise<{ dashboardId: string }> }
+) {
+  try {
+    const session = await getSession();
+    if (!session) {
+      return NextResponse.json({ error: "Neautorizováno" }, { status: 401 });
+    }
+
+    const { dashboardId } = await params;
+    const body = await request.json();
+    const { widgets } = body;
+
+    if (!Array.isArray(widgets)) {
+      return NextResponse.json(
+        { error: "Widgets musí být pole" },
+        { status: 400 }
+      );
+    }
+
+    await db.$transaction(
+      widgets.map((w: any, index: number) =>
+        db.widget.update({
+          where: { id: w.id, dashboardId },
+          data: {
+            sortOrder: w.sortOrder !== undefined ? w.sortOrder : index,
+            ...(w.config !== undefined && { config: w.config }),
+          },
+        })
+      )
+    );
+
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error("Batch update dashboard widgets error:", error);
+    return NextResponse.json(
+      { error: "Chyba při ukládání rozvržení widgetů" },
+      { status: 500 }
+    );
+  }
+}
