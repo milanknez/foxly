@@ -39,7 +39,9 @@ import {
   FileSpreadsheet,
   FileText,
   Zap,
+  Mail,
 } from "lucide-react";
+import { SendEmailModal } from "./modals/send-email-modal";
 
 interface Column {
   id: string;
@@ -175,9 +177,40 @@ export function TableToolbar(props: TableToolbarProps) {
   const [showImportDropdown, setShowImportDropdown] = useState(false);
   const [showExportDropdown, setShowExportDropdown] = useState(false);
   const [showColumnVisibilityDropdown, setShowColumnVisibilityDropdown] = useState(false);
+  const [isSendEmailModalOpen, setIsSendEmailModalOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
+  // Zjistíme e-mail z označeného řádku (pokud je vybrán právě 1 řádek)
+  const selectedRecord = selectedRecordIds.length === 1
+    ? records.find((r) => r.id === selectedRecordIds[0])
+    : null;
+
+  const detectedEmail = React.useMemo(() => {
+    if (!selectedRecord) return "";
+    const rawData = (selectedRecord.data || selectedRecord) as Record<string, unknown>;
+
+    // 1. Zkusíme sloupec typu EMAIL
+    const emailCol = columns.find(
+      (c) => c.type?.toUpperCase() === "EMAIL" || c.key.toLowerCase().includes("email")
+    );
+    if (emailCol && rawData[emailCol.key] && typeof rawData[emailCol.key] === "string") {
+      const val = (rawData[emailCol.key] as string).trim();
+      if (val.includes("@")) return val;
+    }
+
+    // 2. Fallback: projdeme všechny stringové hodnoty a hledáme první platný e-mail
+    for (const key of Object.keys(rawData)) {
+      const val = rawData[key];
+      if (typeof val === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.trim())) {
+        return val.trim();
+      }
+    }
+
+    return "";
+  }, [selectedRecord, columns]);
+
   return (
+    <>
       <div className="px-6 py-2 flex flex-wrap items-center justify-between gap-3 shrink-0">
         {/* Levá skupina tlačítek akcí */}
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -485,6 +518,27 @@ export function TableToolbar(props: TableToolbarProps) {
                     ? "řádky"
                     : "řádků"}
               </span>
+
+              {/* Tlačítko pro odeslání e-mailu */}
+              <button
+                type="button"
+                onClick={() => setIsSendEmailModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white hover:bg-blue-100 text-[#1e60f0] border border-blue-200 text-[11px] font-semibold transition-colors shadow-2xs cursor-pointer ml-1"
+                title={
+                  detectedEmail
+                    ? `Odeslat e-mail na ${detectedEmail}`
+                    : "Odeslat e-mail"
+                }
+              >
+                <Mail className="w-3 h-3 text-[#1e60f0]" />
+                <span>Napsat e-mail</span>
+                {detectedEmail && (
+                  <span className="text-[10px] text-blue-600 font-normal max-w-[120px] truncate hidden sm:inline">
+                    ({detectedEmail})
+                  </span>
+                )}
+              </button>
+
               <button
                 type="button"
                 onClick={onClearSelection}
@@ -701,6 +755,27 @@ export function TableToolbar(props: TableToolbarProps) {
               </button>
             )}
 
+            {/* Tlačítko Odeslat e-mail */}
+            <button
+              type="button"
+              onClick={() => setIsSendEmailModalOpen(true)}
+              title={
+                detectedEmail
+                  ? `Odeslat e-mail (${detectedEmail})`
+                  : "Odeslat e-mail"
+              }
+              className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer relative ${
+                detectedEmail
+                  ? "bg-blue-50 hover:bg-blue-100 text-[#1e60f0] border-blue-300"
+                  : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200"
+              }`}
+            >
+              <Mail className="w-3.5 h-3.5" />
+              {detectedEmail && (
+                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-[#1e60f0] rounded-full border-2 border-white" />
+              )}
+            </button>
+
             {/* Podmíněné formátování */}
             <button
               type="button"
@@ -831,23 +906,11 @@ export function TableToolbar(props: TableToolbarProps) {
                 type="button"
                 onClick={onOpenWidgetModal}
                 title="Přidat nový widget (metrika, HTML banner, rychlá akce)"
-                className="h-8 px-2.5 rounded-lg border bg-white hover:bg-slate-100 text-slate-700 border-slate-200 flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer text-xs font-semibold"
+                className="w-8 h-8 rounded-lg border bg-white hover:bg-slate-100 text-slate-700 border-slate-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5 text-blue-600" />
-                <span className="hidden md:inline">Přidat widget</span>
               </button>
             )}
-
-            {/* Veřejné REST API & AI napojení pro tabulku */}
-            <button
-              type="button"
-              onClick={onOpenApiModal}
-              title="Veřejné REST API a tokeny pro ChatGPT, Claude a externí integrace"
-              className="h-8 px-2.5 rounded-lg border bg-white hover:bg-slate-100 text-slate-700 border-slate-200 flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer text-xs font-semibold"
-            >
-              <Code className="w-3.5 h-3.5 text-emerald-600" />
-              <span className="hidden sm:inline">API</span>
-            </button>
 
           {/* Přepínače zobrazení (Grid, Calendar, Kanban, List, Maximize) */}
           <div className="flex items-center border border-slate-200 rounded-lg overflow-hidden bg-white shadow-sm">
@@ -913,6 +976,16 @@ export function TableToolbar(props: TableToolbarProps) {
         </div>
       </div>
 
-  
+      {/* Modal pro odeslání e-mailu (podpora fronty e-mailů a předvyplnění z označeného řádku) */}
+      <SendEmailModal
+        isOpen={isSendEmailModalOpen}
+        onClose={() => setIsSendEmailModalOpen(false)}
+        workspaceSlug={workspaceSlug}
+        defaultTo={detectedEmail}
+        recordId={selectedRecord?.id || null}
+        recordData={(selectedRecord?.data || selectedRecord) as Record<string, unknown> | null}
+        columns={columns}
+      />
+    </>
   );
 }
