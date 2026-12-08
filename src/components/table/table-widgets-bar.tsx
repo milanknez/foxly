@@ -58,7 +58,7 @@ export function TableWidgetsBar({
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [showLayoutModal, setShowLayoutModal] = useState(false);
 
-  if (widgets.length === 0 || isWidgetsCollapsed) return null;
+  if (isWidgetsCollapsed) return null;
 
   const getWidgetData = (widget: MetricWidget) => {
     if (widget.type === "HTML_SNIPPET" || widget.type === "QUICK_ACTION") {

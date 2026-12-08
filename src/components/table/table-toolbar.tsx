@@ -40,6 +40,7 @@ import {
   FileText,
   Zap,
   Mail,
+  Puzzle,
 } from "lucide-react";
 import { SendEmailModal } from "./modals/send-email-modal";
 
@@ -935,11 +936,15 @@ export function TableToolbar(props: TableToolbarProps) {
             ) : (
               <button
                 type="button"
-                onClick={onOpenWidgetModal}
-                title="Přidat nový widget (metrika, HTML banner, rychlá akce)"
-                className="w-8 h-8 rounded-lg border bg-white hover:bg-slate-100 text-slate-700 border-slate-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
+                onClick={onToggleWidgetsCollapsed}
+                title={isWidgetsCollapsed ? "Otevřít lištu widgetů" : "Skrýt lištu widgetů"}
+                className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer ${
+                  !isWidgetsCollapsed
+                    ? "bg-blue-50 text-blue-700 border-blue-200"
+                    : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200"
+                }`}
               >
-                <Plus className="w-3.5 h-3.5 text-blue-600" />
+                <Puzzle className="w-3.5 h-3.5 text-blue-600" />
               </button>
             )}
 

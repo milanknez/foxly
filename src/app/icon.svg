@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Foxly liška">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16233b"/>
+      <stop offset="1" stop-color="#0b1220"/>
+    </linearGradient>
+    <linearGradient id="fox" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffa24a"/>
+      <stop offset="1" stop-color="#f2591d"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+
+  <!-- ears -->
+  <path d="M9 5.5 L30 12 L21.5 31 Z" fill="url(#fox)"/>
+  <path d="M55 5.5 L34 12 L42.5 31 Z" fill="url(#fox)"/>
+  <path d="M14.6 10.6 L26.8 14.6 L21.6 25.6 Z" fill="#ffd9b8"/>
+  <path d="M49.4 10.6 L37.2 14.6 L42.4 25.6 Z" fill="#ffd9b8"/>
+
+  <!-- head -->
+  <path d="M32 13 C41.5 13 49.5 18 52 25 C50.5 39 42 51.5 32 57 C22 51.5 13.5 39 12 25 C14.5 18 22.5 13 32 13 Z" fill="url(#fox)"/>
+
+  <!-- cheeks / muzzle -->
+  <path d="M32 32.5 C37.5 32.5 42 34.5 44 39.5 C45.5 45.5 40.5 53.5 32 57.5 C23.5 53.5 18.5 45.5 20 39.5 C22 34.5 26.5 32.5 32 32.5 Z" fill="#fff4e6"/>
+
+  <!-- eyes -->
+  <ellipse cx="24.3" cy="30.4" rx="2.7" ry="3.3" fill="#2a1608"/>
+  <ellipse cx="39.7" cy="30.4" rx="2.7" ry="3.3" fill="#2a1608"/>
+  <circle cx="23.5" cy="29.2" r="0.9" fill="#ffffff"/>
+  <circle cx="38.9" cy="29.2" r="0.9" fill="#ffffff"/>
+
+  <!-- nose -->
+  <path d="M32 37.6 C34.6 37.6 36.2 39 35.2 40.7 C34.2 42.4 33 43 32 43 C31 43 29.8 42.4 28.8 40.7 C27.8 39 29.4 37.6 32 37.6 Z" fill="#2a1608"/>
+
+  <!-- mouth -->
+  <path d="M32 43 C32 45.4 29.4 46.2 27.6 44.9" fill="none" stroke="#2a1608" stroke-width="1.3" stroke-linecap="round"/>
+  <path d="M32 43 C32 45.4 34.6 46.2 36.4 44.9" fill="none" stroke="#2a1608" stroke-width="1.3" stroke-linecap="round"/>
+</svg>

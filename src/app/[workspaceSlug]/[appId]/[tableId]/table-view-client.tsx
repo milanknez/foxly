@@ -766,7 +766,9 @@ export default function TableViewClient({
   }, [table.views]);
 
   const [widgets, setWidgets] = useState<MetricWidget[]>(initialWidgets);
-  const [isWidgetsCollapsed, setIsWidgetsCollapsed] = useState(true);
+  const [isWidgetsCollapsed, setIsWidgetsCollapsed] = useState(
+    () => initialWidgets.length === 0
+  );
   const [draggedWidgetId, setDraggedWidgetId] = useState<string | null>(null);
   const [isWidgetModalOpen, setIsWidgetModalOpen] = useState(false);
   const [editingWidget, setEditingWidget] = useState<MetricWidget | null>(null);
