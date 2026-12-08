@@ -18,17 +18,36 @@ import {
 } from "lucide-react";
 import { useDialog } from "@/components/ui/dialog-provider";
 
+export type WidgetFilterOperator =
+  | "CONTAINS"
+  | "EQUALS"
+  | "NOT_CONTAINS"
+  | "NOT_EQUALS";
+
+export type WidgetFilterLogic = "AND" | "OR";
+
+export interface WidgetFilterRule {
+  id: string;
+  columnKey: string;
+  operator: WidgetFilterOperator;
+  value: string;
+}
+
 export interface MetricWidget {
   id: string;
   title: string;
   type?: "METRIC" | "HTML_SNIPPET" | "QUICK_ACTION";
   aggregation?: "COUNT" | "SUM" | "AVG" | "MIN" | "MAX";
   targetColumnKey?: string;
+  // Nová podoba filtru: více podmínek s volbou A / NEBO
+  filters?: WidgetFilterRule[];
+  filterLogic?: WidgetFilterLogic;
+  // Zpětná kompatibilita (starší uložené widgety)
   filterColumnKey?: string;
   filterValue?: string;
-  filterOperator?: "CONTAINS" | "EQUALS";
+  filterOperator?: WidgetFilterOperator;
   color: string;
-  width?: "NORMAL" | "WIDE" | "FULL";
+  width?: "HALF" | "NORMAL" | "WIDE" | "FULL";
   styleVariant?: "SOLID" | "OUTLINE"; // SOLID (plně barevné) vs OUTLINE (čistá bílá s barevným akcentem)
   targetGoal?: number; // Cíl / kvóta pro ukazatel plnění a progress bar
   trendText?: string; // Srovnání / trend např. "+12 % Q1" (styl Airtable)
@@ -76,14 +95,13 @@ export default function WidgetConfigModal({
   const { confirm, alert } = useDialog();
   const [title, setTitle] = useState("");
   const [widgetType, setWidgetType] = useState<"METRIC" | "HTML_SNIPPET" | "QUICK_ACTION">("METRIC");
-  const [width, setWidth] = useState<"NORMAL" | "WIDE" | "FULL">("NORMAL");
+  const [width, setWidth] = useState<"HALF" | "NORMAL" | "WIDE" | "FULL">("NORMAL");
   const [styleVariant, setStyleVariant] = useState<"SOLID" | "OUTLINE">("SOLID");
   const [aggregation, setAggregation] = useState<"COUNT" | "SUM" | "AVG" | "MIN" | "MAX">("COUNT");
   const [targetColumnKey, setTargetColumnKey] = useState("");
   const [hasFilter, setHasFilter] = useState(false);
-  const [filterColumnKey, setFilterColumnKey] = useState("");
-  const [filterValue, setFilterValue] = useState("");
-  const [filterOperator, setFilterOperator] = useState<"CONTAINS" | "EQUALS">("CONTAINS");
+  const [filterRules, setFilterRules] = useState<WidgetFilterRule[]>([]);
+  const [filterLogic, setFilterLogic] = useState<WidgetFilterLogic>("AND");
   const [color, setColor] = useState("#1e60f0");
   const [targetGoal, setTargetGoal] = useState("");
   const [trendText, setTrendText] = useState("");
@@ -101,24 +119,42 @@ export default function WidgetConfigModal({
   // Sloupce vhodné pro filtrování
   const filterableColumns = columns;
 
-  // Vybraný sloupec filtru a jeho případné možnosti (pro pole typu seznam)
-  const selectedFilterColumn = React.useMemo(
-    () => columns.find((c) => c.key === filterColumnKey) || null,
-    [columns, filterColumnKey]
+  const getColumnOptions = React.useCallback(
+    (column: Column | undefined): { value: string; label: string }[] => {
+      const raw = column?.config?.options;
+      if (!Array.isArray(raw)) return [];
+      return raw.map((o) => {
+        if (typeof o === "string") return { value: o, label: o };
+        const obj = o as { id?: string; value?: string; label?: string };
+        const label = obj.label ?? obj.value ?? obj.id ?? String(o);
+        return { value: label, label };
+      });
+    },
+    []
   );
 
-  const filterColumnOptions = React.useMemo(() => {
-    const raw = selectedFilterColumn?.config?.options;
-    if (!Array.isArray(raw)) return [] as { value: string; label: string }[];
-    return raw.map((o, idx) => {
-      if (typeof o === "string") return { value: o, label: o };
-      const obj = o as { id?: string; value?: string; label?: string };
-      const label = obj.label ?? obj.value ?? obj.id ?? String(o);
-      return { value: label, label };
-    });
-  }, [selectedFilterColumn]);
+  const addFilterRule = React.useCallback(() => {
+    const firstCol = columns[0];
+    setFilterRules((prev) => [
+      ...prev,
+      {
+        id: `wf_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        columnKey: firstCol?.key || "",
+        operator: firstCol?.type === "SELECT" ? "EQUALS" : "CONTAINS",
+        value: "",
+      },
+    ]);
+  }, [columns]);
 
-  const isSelectFilterColumn = selectedFilterColumn?.type === "SELECT";
+  const updateFilterRule = (id: string, updates: Partial<WidgetFilterRule>) => {
+    setFilterRules((prev) =>
+      prev.map((rule) => (rule.id === id ? { ...rule, ...updates } : rule))
+    );
+  };
+
+  const removeFilterRule = (id: string) => {
+    setFilterRules((prev) => prev.filter((rule) => rule.id !== id));
+  };
 
   // Reset stavu pouze při otevření nebo přepnutí widgetu – NE při každém renderu
   useEffect(() => {
@@ -130,17 +166,22 @@ export default function WidgetConfigModal({
       setStyleVariant(widgetToEdit.styleVariant || "SOLID");
       setAggregation(widgetToEdit.aggregation || "COUNT");
       setTargetColumnKey(widgetToEdit.targetColumnKey || numericColumns[0]?.key || "");
-      if (widgetToEdit.filterColumnKey && widgetToEdit.filterValue) {
-        setHasFilter(true);
-        setFilterColumnKey(widgetToEdit.filterColumnKey);
-        setFilterValue(widgetToEdit.filterValue);
-        setFilterOperator(widgetToEdit.filterOperator || "CONTAINS");
-      } else {
-        setHasFilter(false);
-        setFilterColumnKey("");
-        setFilterValue("");
-        setFilterOperator("CONTAINS");
-      }
+      const storedFilters =
+        Array.isArray(widgetToEdit.filters) && widgetToEdit.filters.length > 0
+          ? widgetToEdit.filters.map((rule) => ({ ...rule }))
+          : widgetToEdit.filterColumnKey && widgetToEdit.filterValue
+            ? [
+                {
+                  id: `wf_legacy_${widgetToEdit.id}`,
+                  columnKey: widgetToEdit.filterColumnKey,
+                  operator: (widgetToEdit.filterOperator || "CONTAINS") as WidgetFilterOperator,
+                  value: widgetToEdit.filterValue,
+                },
+              ]
+            : [];
+      setFilterRules(storedFilters);
+      setHasFilter(storedFilters.length > 0);
+      setFilterLogic(widgetToEdit.filterLogic === "OR" ? "OR" : "AND");
       setColor(widgetToEdit.color || "#1e60f0");
       setTargetGoal(widgetToEdit.targetGoal !== undefined ? String(widgetToEdit.targetGoal) : "");
       setTrendText(widgetToEdit.trendText || "");
@@ -157,9 +198,8 @@ export default function WidgetConfigModal({
       setAggregation("COUNT");
       setTargetColumnKey(numericColumns[0]?.key || "");
       setHasFilter(false);
-      setFilterColumnKey("");
-      setFilterValue("");
-      setFilterOperator("CONTAINS");
+      setFilterRules([]);
+      setFilterLogic("AND");
       setColor("#1e60f0");
       setTargetGoal("");
       setTrendText("");
@@ -185,6 +225,14 @@ export default function WidgetConfigModal({
       return;
     }
 
+    const normalizedFilters =
+      widgetType === "METRIC" && hasFilter
+        ? filterRules
+            .filter((rule) => rule.columnKey && rule.value.trim() !== "")
+            .map((rule) => ({ ...rule, value: rule.value.trim() }))
+        : [];
+    const primaryFilter = normalizedFilters[0];
+
     const newWidget: MetricWidget = {
       id: widgetToEdit ? widgetToEdit.id : `w_${Date.now()}`,
       title: title.trim().toUpperCase(),
@@ -193,12 +241,12 @@ export default function WidgetConfigModal({
       styleVariant,
       aggregation: widgetType === "METRIC" ? aggregation : undefined,
       targetColumnKey: widgetType === "METRIC" && aggregation !== "COUNT" ? targetColumnKey : undefined,
-      filterColumnKey: widgetType === "METRIC" && hasFilter && filterColumnKey ? filterColumnKey : undefined,
-      filterValue: widgetType === "METRIC" && hasFilter && filterValue ? filterValue.trim() : undefined,
-      filterOperator:
-        widgetType === "METRIC" && hasFilter && filterColumnKey && filterValue
-          ? filterOperator
-          : undefined,
+      filters: normalizedFilters.length > 0 ? normalizedFilters : undefined,
+      filterLogic: normalizedFilters.length > 0 ? filterLogic : undefined,
+      // Uložit i první pravidlo do starších polí pro zpětnou kompatibilitu
+      filterColumnKey: primaryFilter?.columnKey,
+      filterValue: primaryFilter?.value,
+      filterOperator: primaryFilter?.operator,
       color,
       targetGoal: targetGoal.trim() ? Number(targetGoal) : undefined,
       trendText: trendText.trim() || undefined,
@@ -301,43 +349,19 @@ export default function WidgetConfigModal({
             <label className="block font-semibold text-slate-700 mb-1">
               Velikost widgetu (Šířka v řádku)
             </label>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => setWidth("NORMAL")}
-                className={`py-2 px-3 rounded-xl border text-center transition-all cursor-pointer ${
-                  width === "NORMAL"
-                    ? "bg-slate-900 text-white border-slate-900 font-bold shadow-xs"
-                    : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
-                }`}
-              >
-                <span className="text-[11px]">◽ Normální (1×)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setWidth("WIDE")}
-                className={`py-2 px-3 rounded-xl border text-center transition-all cursor-pointer ${
-                  width === "WIDE"
-                    ? "bg-slate-900 text-white border-slate-900 font-bold shadow-xs"
-                    : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
-                }`}
-              >
-                <span className="text-[11px]">▫️◽ Dvojitý (2×)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setWidth("FULL")}
-                className={`py-2 px-3 rounded-xl border text-center transition-all cursor-pointer ${
-                  width === "FULL"
-                    ? "bg-slate-900 text-white border-slate-900 font-bold shadow-xs"
-                    : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
-                }`}
-              >
-                <span className="text-[11px]">⬜ Plná šířka (Full)</span>
-              </button>
-            </div>
+            <select
+              value={width}
+              onChange={(e) => setWidth(e.target.value as "HALF" | "NORMAL" | "WIDE" | "FULL")}
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1e60f0]/30 focus:border-[#1e60f0] font-medium text-slate-800 cursor-pointer"
+            >
+              <option value="HALF">◾ Poloviční (½×)</option>
+              <option value="NORMAL">◽ Normální (1×)</option>
+              <option value="WIDE">▫️◽ Dvojitý (2×)</option>
+              <option value="FULL">⬜ Plná šířka (Full)</option>
+            </select>
+            <p className="text-[10px] text-slate-500 mt-1">
+              ½× je polovina běžné šířky karty, Full roztáhne kartu na celou šířku lišty.
+            </p>
           </div>
 
           {/* 2.5 Vzhled a styl karty */}
@@ -345,33 +369,14 @@ export default function WidgetConfigModal({
             <label className="block font-semibold text-slate-700 mb-1">
               Vizuální styl karty (Barevný režim)
             </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setStyleVariant("SOLID")}
-                className={`p-2 rounded-xl border text-center transition-all cursor-pointer flex items-center justify-center gap-2 ${
-                  styleVariant === "SOLID"
-                    ? "bg-blue-50 text-[#1e60f0] border-[#1e60f0] font-bold shadow-xs ring-1 ring-[#1e60f0]"
-                    : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
-                }`}
-              >
-                <div className="w-3.5 h-3.5 rounded bg-[#1e60f0]" />
-                <span className="text-[11px]">🎨 Plnobarevná karta</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setStyleVariant("OUTLINE")}
-                className={`p-2 rounded-xl border text-center transition-all cursor-pointer flex items-center justify-center gap-2 ${
-                  styleVariant === "OUTLINE"
-                    ? "bg-blue-50 text-[#1e60f0] border-[#1e60f0] font-bold shadow-xs ring-1 ring-[#1e60f0]"
-                    : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
-                }`}
-              >
-                <div className="w-3.5 h-3.5 rounded border-2 border-[#1e60f0] bg-white" />
-                <span className="text-[11px]">🔲 Čistá bílá s akcentem (Airtable)</span>
-              </button>
-            </div>
+            <select
+              value={styleVariant}
+              onChange={(e) => setStyleVariant(e.target.value as "SOLID" | "OUTLINE")}
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1e60f0]/30 focus:border-[#1e60f0] font-medium text-slate-800 cursor-pointer"
+            >
+              <option value="SOLID">🎨 Plnobarevná karta</option>
+              <option value="OUTLINE">🔲 Čistá bílá s akcentem (Airtable)</option>
+            </select>
           </div>
 
           {/* 3. Název widgetu */}
@@ -491,91 +496,225 @@ export default function WidgetConfigModal({
                 </div>
               )}
 
-              {/* Volitelný filtr pro widget */}
+              {/* Volitelný filtr pro widget – více podmínek s volbou A / NEBO */}
               <div className="pt-2 border-t border-slate-100 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={hasFilter}
-                      onChange={(e) => setHasFilter(e.target.checked)}
-                      className="w-4 h-4 rounded text-[#1e60f0] cursor-pointer"
-                    />
-                    <span>Filtrovat pouze vybrané záznamy (např. určitý stav)</span>
-                  </label>
-                </div>
+                <label className="font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={hasFilter}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setHasFilter(checked);
+                      if (checked && filterRules.length === 0) addFilterRule();
+                    }}
+                    className="w-4 h-4 rounded text-[#1e60f0] cursor-pointer"
+                  />
+                  <span>Filtrovat pouze vybrané záznamy (např. určitý stav)</span>
+                </label>
 
                 {hasFilter && (
-                  <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200 animate-in fade-in">
-                    <div>
-                      <label className="block text-[10px] uppercase font-bold text-slate-500 mb-1">
-                        Podle sloupce
-                      </label>
-                      <select
-                        value={filterColumnKey}
-                        onChange={(e) => {
-                          const nextKey = e.target.value;
-                          const nextCol = columns.find((c) => c.key === nextKey);
-                          setFilterColumnKey(nextKey);
-                          setFilterValue("");
-                          setFilterOperator(nextCol?.type === "SELECT" ? "EQUALS" : "CONTAINS");
-                        }}
-                        className="w-full p-1.5 bg-white border border-slate-200 rounded-lg text-xs"
-                      >
-                        <option value="">-- Vyberte sloupec --</option>
-                        {filterableColumns.map((c) => (
-                          <option key={c.key} value={c.key}>
-                            {c.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] uppercase font-bold text-slate-500 mb-1">
-                        Podmínka
-                      </label>
-                      <select
-                        value={filterOperator}
-                        onChange={(e) => setFilterOperator(e.target.value as "CONTAINS" | "EQUALS")}
-                        className="w-full p-1.5 bg-white border border-slate-200 rounded-lg text-xs"
-                      >
-                        <option value="CONTAINS">Hodnota obsahuje</option>
-                        <option value="EQUALS">Hodnota se rovná</option>
-                      </select>
-                    </div>
-
-                    <div className="col-span-2">
-                      <label className="block text-[10px] uppercase font-bold text-slate-500 mb-1">
-                        {filterOperator === "EQUALS" ? "Hodnota se rovná" : "Hodnota obsahuje"}
-                      </label>
-                      {isSelectFilterColumn && filterColumnOptions.length > 0 ? (
-                        <select
-                          value={filterValue}
-                          onChange={(e) => setFilterValue(e.target.value)}
-                          className="w-full p-1.5 bg-white border border-slate-200 rounded-lg text-xs cursor-pointer"
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5 animate-in fade-in">
+                    {/* Přepínač kombinace podmínek */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[10px] uppercase font-bold text-slate-500">
+                        <Filter className="w-3.5 h-3.5 text-[#1e60f0]" />
+                        Podmínky filtru
+                      </span>
+                      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-2xs">
+                        <button
+                          type="button"
+                          onClick={() => setFilterLogic("AND")}
+                          className={`px-2 py-1 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
+                            filterLogic === "AND"
+                              ? "bg-[#1e60f0] text-white shadow-xs"
+                              : "text-slate-500 hover:text-slate-800"
+                          }`}
+                          title="Musí platit všechny podmínky"
                         >
-                          <option value="">-- Vyberte hodnotu --</option>
-                          {filterValue &&
-                            !filterColumnOptions.some((o) => o.value === filterValue) && (
-                              <option value={filterValue}>{filterValue}</option>
-                            )}
-                          {filterColumnOptions.map((o) => (
-                            <option key={o.value} value={o.value}>
-                              {o.label}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input
-                          type="text"
-                          value={filterValue}
-                          onChange={(e) => setFilterValue(e.target.value)}
-                          placeholder={filterOperator === "EQUALS" ? "např. K úhradě" : "např. K úhradě, TOP..."}
-                          className="w-full p-1.5 bg-white border border-slate-200 rounded-lg text-xs"
-                        />
-                      )}
+                          A (vše)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFilterLogic("OR")}
+                          className={`px-2 py-1 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
+                            filterLogic === "OR"
+                              ? "bg-[#1e60f0] text-white shadow-xs"
+                              : "text-slate-500 hover:text-slate-800"
+                          }`}
+                          title="Stačí, když platí alespoň jedna podmínka"
+                        >
+                          NEBO (alespoň jedna)
+                        </button>
+                      </div>
                     </div>
+                    <p className="text-[10px] text-slate-500">
+                      {filterLogic === "OR"
+                        ? "Zobrazí záznamy, které splňují alespoň jednu z podmínek."
+                        : "Zobrazí záznamy, které splňují všechny podmínky."}
+                    </p>
+
+                    {filterRules.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={addFilterRule}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 hover:border-[#1e60f0] hover:bg-blue-50/50 py-2 text-[11px] font-semibold text-[#1e60f0] transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Přidat první podmínku
+                      </button>
+                    ) : (
+                      <>
+                        {filterRules.map((rule, idx) => {
+                          const ruleColumn = columns.find((c) => c.key === rule.columnKey);
+                          const options = getColumnOptions(ruleColumn);
+                          const isSelectColumn =
+                            ruleColumn?.type === "SELECT" && options.length > 0;
+                          const isCheckboxColumn = ruleColumn?.type === "CHECKBOX";
+                          const valueLabel =
+                            rule.operator === "EQUALS"
+                              ? "Hodnota se rovná"
+                              : rule.operator === "NOT_EQUALS"
+                                ? "Hodnota se nerovná"
+                                : rule.operator === "NOT_CONTAINS"
+                                  ? "Hodnota neobsahuje"
+                                  : "Hodnota obsahuje";
+
+                          return (
+                            <div
+                              key={rule.id}
+                              className="rounded-xl border border-slate-200 bg-white p-2.5 space-y-1.5 shadow-2xs"
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase text-slate-400">
+                                  <span className="w-4 h-4 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center text-[9px]">
+                                    {idx + 1}
+                                  </span>
+                                  Podmínka
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => removeFilterRule(rule.id)}
+                                  className="p-1 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 transition-colors cursor-pointer"
+                                  title="Odstranit podmínku"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label className="block text-[10px] uppercase font-bold text-slate-500 mb-1">
+                                    Podle sloupce
+                                  </label>
+                                  <select
+                                    value={rule.columnKey}
+                                    onChange={(e) => {
+                                      const nextKey = e.target.value;
+                                      const nextCol = columns.find((c) => c.key === nextKey);
+                                      updateFilterRule(rule.id, {
+                                        columnKey: nextKey,
+                                        value: "",
+                                        operator:
+                                          nextCol?.type === "SELECT" ? "EQUALS" : "CONTAINS",
+                                      });
+                                    }}
+                                    className="w-full p-1.5 bg-white border border-slate-200 rounded-lg text-xs cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#1e60f0]"
+                                  >
+                                    <option value="">-- Vyberte sloupec --</option>
+                                    {filterableColumns.map((c) => (
+                                      <option key={c.key} value={c.key}>
+                                        {c.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                <div>
+                                  <label className="block text-[10px] uppercase font-bold text-slate-500 mb-1">
+                                    Podmínka
+                                  </label>
+                                  <select
+                                    value={rule.operator}
+                                    onChange={(e) =>
+                                      updateFilterRule(rule.id, {
+                                        operator: e.target.value as WidgetFilterOperator,
+                                      })
+                                    }
+                                    className="w-full p-1.5 bg-white border border-slate-200 rounded-lg text-xs cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#1e60f0]"
+                                  >
+                                    <option value="CONTAINS">obsahuje</option>
+                                    <option value="NOT_CONTAINS">neobsahuje</option>
+                                    <option value="EQUALS">je rovno (=)</option>
+                                    <option value="NOT_EQUALS">není rovno (≠)</option>
+                                  </select>
+                                </div>
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] uppercase font-bold text-slate-500 mb-1">
+                                  {valueLabel}
+                                </label>
+                                {isSelectColumn ? (
+                                  <select
+                                    value={rule.value}
+                                    onChange={(e) =>
+                                      updateFilterRule(rule.id, { value: e.target.value })
+                                    }
+                                    className="w-full p-1.5 bg-white border border-slate-200 rounded-lg text-xs cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#1e60f0]"
+                                  >
+                                    <option value="">-- Vyberte hodnotu --</option>
+                                    {rule.value &&
+                                      !options.some((o) => o.value === rule.value) && (
+                                        <option value={rule.value}>{rule.value}</option>
+                                      )}
+                                    {options.map((o) => (
+                                      <option key={o.value} value={o.value}>
+                                        {o.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : isCheckboxColumn ? (
+                                  <select
+                                    value={rule.value}
+                                    onChange={(e) =>
+                                      updateFilterRule(rule.id, { value: e.target.value })
+                                    }
+                                    className="w-full p-1.5 bg-white border border-slate-200 rounded-lg text-xs cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#1e60f0]"
+                                  >
+                                    <option value="">-- Vyberte stav --</option>
+                                    <option value="TRUE">Zaškrtnuto (Ano)</option>
+                                    <option value="FALSE">Nezaškrtnuto (Ne)</option>
+                                  </select>
+                                ) : (
+                                  <input
+                                    type="text"
+                                    value={rule.value}
+                                    onChange={(e) =>
+                                      updateFilterRule(rule.id, { value: e.target.value })
+                                    }
+                                    placeholder={
+                                      rule.operator === "EQUALS"
+                                        ? "např. K úhradě"
+                                        : "např. K úhradě, TOP..."
+                                    }
+                                    className="w-full p-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-[#1e60f0]"
+                                  />
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        <button
+                          type="button"
+                          onClick={addFilterRule}
+                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 hover:border-[#1e60f0] hover:bg-blue-50/50 py-2 text-[11px] font-semibold text-[#1e60f0] transition-colors cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Přidat další podmínku
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>

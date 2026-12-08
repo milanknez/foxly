@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { MetricWidget } from "@/components/widgets/widget-config-modal";
 import { WidgetLayoutModal } from "@/components/widgets/widget-layout-modal";
-import { applyWidgetFilter } from "@/components/widgets/widget-filter";
+import { applyWidgetFilter, getWidgetFilterRules } from "@/components/widgets/widget-filter";
 
 interface Column {
   id: string;
@@ -27,7 +27,7 @@ interface Column {
 interface TableWidgetsBarProps {
   widgets: MetricWidget[];
   isWidgetsCollapsed: boolean;
-  columnFilters: Record<string, string>;
+  activeWidgetFilterId?: string | null;
   columns: Column[];
   records: any[];
   onWidgetClick: (w: MetricWidget) => void;
@@ -43,7 +43,7 @@ interface TableWidgetsBarProps {
 export function TableWidgetsBar({
   widgets,
   isWidgetsCollapsed,
-  columnFilters,
+  activeWidgetFilterId = null,
   columns,
   records,
   onWidgetClick,
@@ -149,10 +149,26 @@ export function TableWidgetsBar({
     <>
       <div className="px-6 pt-4 pb-2 flex items-center gap-4 shrink-0 flex-wrap overflow-x-auto transition-all animate-in fade-in">
         {widgets.map((w, idx) => {
-          const isFilterActive =
-            Boolean(w.filterColumnKey &&
-            w.filterValue &&
-            columnFilters[w.filterColumnKey] === w.filterValue);
+          const widgetRules = getWidgetFilterRules(w);
+          const primaryFilter = widgetRules[0];
+          const isFilterActive = activeWidgetFilterId === w.id;
+          const ruleCountLabel = `${widgetRules.length} ${
+            widgetRules.length >= 5 ? "podmínek" : widgetRules.length >= 2 ? "podmínky" : "podmínka"
+          }`;
+          const operatorLabel =
+            primaryFilter?.operator === "EQUALS"
+              ? "="
+              : primaryFilter?.operator === "NOT_EQUALS"
+                ? "≠"
+                : primaryFilter?.operator === "NOT_CONTAINS"
+                  ? "neobsahuje"
+                  : "obsahuje";
+          const filterSummary =
+            widgetRules.length > 1
+              ? `${ruleCountLabel} • ${w.filterLogic === "OR" ? "NEBO" : "A"}`
+              : primaryFilter
+                ? `${primaryFilter.columnKey}: ${operatorLabel} ${primaryFilter.value}`
+                : "";
 
           const isOutline = w.styleVariant === "OUTLINE";
           const widgetData = getWidgetData(w);
@@ -162,11 +178,13 @@ export function TableWidgetsBar({
             : 0;
 
           const widthClass =
-            w.width === "WIDE"
-              ? "w-96 min-w-[320px] max-w-full"
-              : w.width === "FULL"
-                ? "flex-1 min-w-[320px]"
-                : "w-56";
+            w.width === "HALF"
+              ? "w-28 min-w-[96px]"
+              : w.width === "WIDE"
+                ? "w-96 min-w-[320px] max-w-full"
+                : w.width === "FULL"
+                  ? "flex-1 min-w-[320px]"
+                  : "w-56";
 
           const heightClass = hasGoal ? "h-[104px]" : "h-[92px]";
           const isDragging = draggedIndex === idx;
@@ -182,8 +200,12 @@ export function TableWidgetsBar({
               onDragEnd={handleDragEnd}
               onClick={() => w.type === "METRIC" && onWidgetClick(w)}
               title={
-                w.filterColumnKey && w.filterValue
-                  ? `Kliknutím filtrujete ${w.filterColumnKey} ${w.filterOperator === "EQUALS" ? "=" : "obsahuje"} "${w.filterValue}" (opětovným kliknutím filtr zrušíte). Přetažením myší změníte pořadí.`
+                primaryFilter
+                  ? `Kliknutím filtrujete ${primaryFilter.columnKey} ${operatorLabel} "${primaryFilter.value}"${
+                      widgetRules.length > 1
+                        ? ` (${ruleCountLabel}, ${w.filterLogic === "OR" ? "NEBO" : "A"})`
+                        : ""
+                    } (opětovným kliknutím filtr zrušíte). Přetažením myší změníte pořadí.`
                   : "Přetažením myší změníte pořadí karty."
               }
               className={`group relative ${widthClass} ${heightClass} rounded-xl p-3 flex flex-col justify-between shadow-xs transition-all select-none ${
@@ -401,14 +423,14 @@ export function TableWidgetsBar({
               )}
 
               {/* Spodní řádek */}
-              {w.filterColumnKey && w.filterValue ? (
+              {primaryFilter ? (
                 <div
-                  className={`text-[10px] truncate flex items-center justify-between ${
+                  className={`text-[10px] truncate flex items-center justify-between gap-1 ${
                     isOutline ? "text-slate-500" : "opacity-80 text-white"
                   }`}
                 >
-                  <span className="truncate">
-                    {w.filterColumnKey}: {w.filterOperator === "EQUALS" ? "=" : "obsahuje"} {w.filterValue}
+                  <span className="truncate" title={filterSummary}>
+                    {filterSummary}
                   </span>
                   {isFilterActive && (
                     <button
@@ -417,7 +439,7 @@ export function TableWidgetsBar({
                         e.stopPropagation();
                         onWidgetClick(w);
                       }}
-                      className={`ml-1 px-1.5 py-0.5 rounded text-[9px] font-bold flex items-center gap-1 cursor-pointer transition-all ${
+                      className={`ml-1 px-1.5 py-0.5 rounded text-[9px] font-bold flex items-center gap-1 cursor-pointer transition-all shrink-0 ${
                         isOutline
                           ? "bg-slate-900 text-white hover:bg-slate-800"
                           : "bg-white/30 text-white hover:bg-white/50"

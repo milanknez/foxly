@@ -27,7 +27,7 @@ import RecordDetailModal from "@/components/record-detail-modal";
 import KanbanView from "@/components/views/kanban-view";
 import CalendarView from "@/components/views/calendar-view";
 import WidgetConfigModal, { MetricWidget } from "@/components/widgets/widget-config-modal";
-import { applyWidgetFilter } from "@/components/widgets/widget-filter";
+import { applyWidgetFilter, getWidgetFilterRules } from "@/components/widgets/widget-filter";
 import BulkEditModal from "@/components/bulk-edit-modal";
 import ScriptEditorModal from "@/components/script-editor-modal";
 import HelpCenterModal from "@/components/help-center-modal";
@@ -859,23 +859,9 @@ export default function TableViewClient({
     return getWidgetData(widget).formatted;
   };
   const handleWidgetClick = (widget: MetricWidget) => {
-    if (widget.filterColumnKey && widget.filterValue) {
-      const key = widget.filterColumnKey;
-      const currentFilter = columnFilters[key];
-      if (currentFilter === widget.filterValue) {
-        setColumnFilters((prev) => {
-          const next = { ...prev };
-          delete next[key];
-          return next;
-        });
-      } else {
-        setColumnFilters((prev) => ({
-          ...prev,
-          [key]: widget.filterValue!,
-        }));
-        setPageIndex(1);
-      }
-    }
+    if (getWidgetFilterRules(widget).length === 0) return;
+    setActiveWidgetFilterId((current) => current === widget.id ? null : widget.id);
+    setPageIndex(1);
   };
   // Řazení a Filtrování
   const [sortKey, setSortKey] = useState<string | null>(null);
@@ -883,6 +869,7 @@ export default function TableViewClient({
   const [globalSearch, setGlobalSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [columnFilters, setColumnFilters] = useState<Record<string, string>>({});
+  const [activeWidgetFilterId, setActiveWidgetFilterId] = useState<string | null>(null);
   const [showColumnFilters, setShowColumnFilters] = useState(true);
   const [filterRules, setFilterRules] = useState<FilterRule[]>([]);
   const [showFilterModal, setShowFilterModal] = useState(false);
@@ -984,6 +971,7 @@ export default function TableViewClient({
 
     const hasColFilters = activeColFilters.length > 0;
     const hasFilterRules = filterRules.length > 0;
+    const activeWidgetFilter = widgets.find((widget) => widget.id === activeWidgetFilterId);
 
     let result = records;
 
@@ -1104,6 +1092,10 @@ export default function TableViewClient({
       });
     }
 
+    if (activeWidgetFilter) {
+      result = applyWidgetFilter(result, activeWidgetFilter);
+    }
+
     // 4. Řazení
     if (sortKey && sortDirection) {
       const col = colMap.get(sortKey);
@@ -1140,7 +1132,7 @@ export default function TableViewClient({
     }
 
     return result;
-  }, [records, globalSearch, statusFilter, columnFilters, filterRules, sortKey, sortDirection, columns, czechCollator]);
+  }, [records, globalSearch, statusFilter, columnFilters, filterRules, sortKey, sortDirection, columns, czechCollator, widgets, activeWidgetFilterId]);
 
   // Přidání nového řádku
   const handleAddRow = async () => {
@@ -1775,8 +1767,11 @@ export default function TableViewClient({
     if (globalSearch.trim()) count++;
     if (statusFilter !== "ALL") count++;
     count += Object.values(columnFilters).filter((v) => v && v !== "ALL").length;
+    if (activeWidgetFilterId && widgets.some((widget) =>
+      widget.id === activeWidgetFilterId && getWidgetFilterRules(widget).length > 0
+    )) count++;
     return count;
-  }, [globalSearch, statusFilter, columnFilters]);
+  }, [globalSearch, statusFilter, columnFilters, activeWidgetFilterId, widgets]);
 
   // Stránkování (Pagination)
   const totalRows = filteredAndSortedRecords.length;
@@ -1793,7 +1788,7 @@ export default function TableViewClient({
       <TableWidgetsBar
         widgets={widgets}
         isWidgetsCollapsed={isWidgetsCollapsed}
-        columnFilters={columnFilters}
+        activeWidgetFilterId={activeWidgetFilterId}
         columns={columns}
         records={records}
         onWidgetClick={handleWidgetClick}
@@ -2263,6 +2258,7 @@ export default function TableViewClient({
               setGlobalSearch("");
               setStatusFilter("ALL");
               setColumnFilters({});
+              setActiveWidgetFilterId(null);
               setPageIndex(1);
             }}
             onToggleTotals={() => setShowTotals(!showTotals)}

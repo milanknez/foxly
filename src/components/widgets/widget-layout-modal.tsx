@@ -17,7 +17,7 @@ import {
   Minimize2,
 } from "lucide-react";
 import { MetricWidget } from "./widget-config-modal";
-import { applyWidgetFilter } from "./widget-filter";
+import { applyWidgetFilter, getWidgetFilterRules } from "./widget-filter";
 
 interface Column {
   id: string;
@@ -123,7 +123,7 @@ export function WidgetLayoutModal({
   };
 
   // Změna šířky widgetu
-  const handleSetWidth = (index: number, width: "NORMAL" | "WIDE" | "FULL") => {
+  const handleSetWidth = (index: number, width: "HALF" | "NORMAL" | "WIDE" | "FULL") => {
     const updated = [...widgets];
     updated[index] = { ...updated[index], width };
     setWidgets(updated);
@@ -237,7 +237,13 @@ export function WidgetLayoutModal({
                 const isOver = dragOverIndex === idx;
                 const isOutline = w.styleVariant === "OUTLINE";
                 const widthLabel =
-                  w.width === "WIDE" ? "Široká (384px)" : w.width === "FULL" ? "Flexibilní (100%)" : "Standard (224px)";
+                  w.width === "HALF"
+                    ? "Poloviční (112px)"
+                    : w.width === "WIDE"
+                    ? "Široká (384px)"
+                    : w.width === "FULL"
+                    ? "Flexibilní (100%)"
+                    : "Standard (224px)";
 
                 return (
                   <div
@@ -289,68 +295,33 @@ export function WidgetLayoutModal({
 
                     {/* Střední část: Volba šířky a stylu */}
                     <div className="flex items-center gap-2 self-end sm:self-center flex-wrap">
-                      {/* Přepínač šířky */}
-                      <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-[11px]">
-                        <button
-                          type="button"
-                          onClick={() => handleSetWidth(idx, "NORMAL")}
-                          className={`px-2 py-1 rounded font-medium transition-colors cursor-pointer ${
-                            !w.width || w.width === "NORMAL"
-                              ? "bg-white text-slate-900 font-bold shadow-2xs"
-                              : "text-slate-600 hover:text-slate-900"
-                          }`}
-                        >
-                          Standard
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSetWidth(idx, "WIDE")}
-                          className={`px-2 py-1 rounded font-medium transition-colors cursor-pointer ${
-                            w.width === "WIDE"
-                              ? "bg-white text-slate-900 font-bold shadow-2xs"
-                              : "text-slate-600 hover:text-slate-900"
-                          }`}
-                        >
-                          Široká
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSetWidth(idx, "FULL")}
-                          className={`px-2 py-1 rounded font-medium transition-colors cursor-pointer ${
-                            w.width === "FULL"
-                              ? "bg-white text-slate-900 font-bold shadow-2xs"
-                              : "text-slate-600 hover:text-slate-900"
-                          }`}
-                        >
-                          Plná šířka
-                        </button>
-                      </div>
+                      {/* Select šířky */}
+                      <select
+                        value={w.width || "NORMAL"}
+                        onChange={(e) =>
+                          handleSetWidth(idx, e.target.value as "HALF" | "NORMAL" | "WIDE" | "FULL")
+                        }
+                        className="px-2 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 cursor-pointer hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                        title="Šířka widgetu"
+                      >
+                        <option value="HALF">Poloviční (½×)</option>
+                        <option value="NORMAL">Standard (1×)</option>
+                        <option value="WIDE">Široká (2×)</option>
+                        <option value="FULL">Plná šířka</option>
+                      </select>
 
-                      {/* Přepínač stylu Solid vs Outline */}
-                      <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-[11px]">
-                        <button
-                          type="button"
-                          onClick={() => handleSetStyle(idx, "SOLID")}
-                          className={`px-2 py-1 rounded font-medium transition-colors cursor-pointer ${
-                            !w.styleVariant || w.styleVariant === "SOLID"
-                              ? "bg-white text-slate-900 font-bold shadow-2xs"
-                              : "text-slate-600 hover:text-slate-900"
-                          }`}
-                        >
-                          Solid
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSetStyle(idx, "OUTLINE")}
-                          className={`px-2 py-1 rounded font-medium transition-colors cursor-pointer ${
-                            w.styleVariant === "OUTLINE"
-                              ? "bg-white text-slate-900 font-bold shadow-2xs"
-                              : "text-slate-600 hover:text-slate-900"
-                          }`}
-                        >
-                          Outline
-                        </button>
-                      </div>
+                      {/* Select stylu Solid vs Outline */}
+                      <select
+                        value={w.styleVariant || "SOLID"}
+                        onChange={(e) =>
+                          handleSetStyle(idx, e.target.value as "SOLID" | "OUTLINE")
+                        }
+                        className="px-2 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 cursor-pointer hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                        title="Vizuální styl karty"
+                      >
+                        <option value="SOLID">Solid (barevná)</option>
+                        <option value="OUTLINE">Outline (bílá)</option>
+                      </select>
 
                       {/* Výběr barvy */}
                       <div className="flex items-center gap-1 pl-1">
@@ -401,8 +372,29 @@ export function WidgetLayoutModal({
                 {widgets.map((w) => {
                   const isOutline = w.styleVariant === "OUTLINE";
                   const widthClass =
-                    w.width === "WIDE" ? "w-80 shrink-0" : w.width === "FULL" ? "flex-1 min-w-[280px]" : "w-52 shrink-0";
+                    w.width === "HALF"
+                      ? "w-28 shrink-0"
+                      : w.width === "WIDE"
+                      ? "w-80 shrink-0"
+                      : w.width === "FULL"
+                      ? "flex-1 min-w-[280px]"
+                      : "w-52 shrink-0";
                   const val = calculateValue(w);
+                  const previewRules = getWidgetFilterRules(w);
+                  const previewFilter =
+                    previewRules.length > 1
+                      ? `Filtr: ${previewRules.length} podmínky • ${w.filterLogic === "OR" ? "NEBO" : "A"}`
+                      : previewRules[0]
+                        ? `Filtr: ${previewRules[0].columnKey} ${
+                            previewRules[0].operator === "EQUALS"
+                              ? "="
+                              : previewRules[0].operator === "NOT_EQUALS"
+                                ? "≠"
+                                : previewRules[0].operator === "NOT_CONTAINS"
+                                  ? "neobsahuje"
+                                  : "obsahuje"
+                          } ${previewRules[0].value}`
+                        : "Celá tabulka";
 
                   return (
                     <div
@@ -427,9 +419,7 @@ export function WidgetLayoutModal({
                         {val}
                       </div>
                       <div className="text-[10px] opacity-75 truncate">
-                        {w.filterColumnKey
-                          ? `Filtr: ${w.filterOperator === "EQUALS" ? "=" : "obsahuje"} ${w.filterValue}`
-                          : "Celá tabulka"}
+                        {previewFilter}
                       </div>
                     </div>
                   );
