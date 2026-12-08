@@ -27,6 +27,7 @@ import RecordDetailModal from "@/components/record-detail-modal";
 import KanbanView from "@/components/views/kanban-view";
 import CalendarView from "@/components/views/calendar-view";
 import WidgetConfigModal, { MetricWidget } from "@/components/widgets/widget-config-modal";
+import { applyWidgetFilter } from "@/components/widgets/widget-filter";
 import BulkEditModal from "@/components/bulk-edit-modal";
 import ScriptEditorModal from "@/components/script-editor-modal";
 import HelpCenterModal from "@/components/help-center-modal";
@@ -810,19 +811,7 @@ export default function TableViewClient({
     if (widget.type === "HTML_SNIPPET" || widget.type === "QUICK_ACTION") {
       return { formatted: "", rawNumber: 0, isCurrency: false };
     }
-    let filtered = records;
-    if (widget.filterColumnKey && widget.filterValue) {
-      const filterKey = widget.filterColumnKey.toLowerCase();
-      const filterVal = widget.filterValue.toLowerCase();
-      filtered = records.filter((r) => {
-        const directVal = r.data[widget.filterColumnKey!];
-        let val = directVal !== undefined ? String(directVal) : "";
-        if (!val && (filterKey === "stav" || filterKey === "status")) {
-          val = String(r.data.stav ?? r.data.status ?? r.data.stav_faktury ?? "");
-        }
-        return val.toLowerCase().includes(filterVal);
-      });
-    }
+    const filtered = applyWidgetFilter(records, widget);
 
     if (widget.aggregation === "COUNT") {
       return {

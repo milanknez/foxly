@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { MetricWidget } from "@/components/widgets/widget-config-modal";
 import { WidgetLayoutModal } from "@/components/widgets/widget-layout-modal";
+import { applyWidgetFilter } from "@/components/widgets/widget-filter";
 
 interface Column {
   id: string;
@@ -64,19 +65,7 @@ export function TableWidgetsBar({
     if (widget.type === "HTML_SNIPPET" || widget.type === "QUICK_ACTION") {
       return { formatted: "", rawNumber: 0, isCurrency: false };
     }
-    let filtered = records;
-    if (widget.filterColumnKey && widget.filterValue) {
-      const filterKey = widget.filterColumnKey.toLowerCase();
-      const filterVal = widget.filterValue.toLowerCase();
-      filtered = records.filter((r) => {
-        const directVal = r.data?.[widget.filterColumnKey!];
-        let val = directVal !== undefined ? String(directVal) : "";
-        if (!val && (filterKey === "stav" || filterKey === "status")) {
-          val = String(r.data?.stav ?? r.data?.status ?? r.data?.stav_faktury ?? "");
-        }
-        return val.toLowerCase().includes(filterVal);
-      });
-    }
+    const filtered = applyWidgetFilter(records, widget);
 
     if (widget.aggregation === "COUNT") {
       return {
@@ -194,7 +183,7 @@ export function TableWidgetsBar({
               onClick={() => w.type === "METRIC" && onWidgetClick(w)}
               title={
                 w.filterColumnKey && w.filterValue
-                  ? `Kliknutím filtrujete ${w.filterColumnKey} = "${w.filterValue}" (opětovným kliknutím filtr zrušíte). Přetažením myší změníte pořadí.`
+                  ? `Kliknutím filtrujete ${w.filterColumnKey} ${w.filterOperator === "EQUALS" ? "=" : "obsahuje"} "${w.filterValue}" (opětovným kliknutím filtr zrušíte). Přetažením myší změníte pořadí.`
                   : "Přetažením myší změníte pořadí karty."
               }
               className={`group relative ${widthClass} ${heightClass} rounded-xl p-3 flex flex-col justify-between shadow-xs transition-all select-none ${
@@ -419,7 +408,7 @@ export function TableWidgetsBar({
                   }`}
                 >
                   <span className="truncate">
-                    {w.filterColumnKey}: {w.filterValue}
+                    {w.filterColumnKey}: {w.filterOperator === "EQUALS" ? "=" : "obsahuje"} {w.filterValue}
                   </span>
                   {isFilterActive && (
                     <button

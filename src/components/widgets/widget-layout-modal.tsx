@@ -17,6 +17,7 @@ import {
   Minimize2,
 } from "lucide-react";
 import { MetricWidget } from "./widget-config-modal";
+import { applyWidgetFilter } from "./widget-filter";
 
 interface Column {
   id: string;
@@ -68,13 +69,7 @@ export function WidgetLayoutModal({
     if (w.type === "HTML_SNIPPET" || w.type === "QUICK_ACTION") {
       return w.type === "QUICK_ACTION" ? (w.actionLabel || "Spustit akci") : "HTML Blok";
     }
-    let filtered = records;
-    if (w.filterColumnKey && w.filterValue) {
-      filtered = records.filter((r) => {
-        const val = String(r.data?.[w.filterColumnKey!] ?? "").toLowerCase();
-        return val.includes(w.filterValue!.toLowerCase());
-      });
-    }
+    const filtered = applyWidgetFilter(records, w);
     if (w.aggregation === "COUNT") {
       return `${filtered.length} záznamů`;
     }
@@ -432,7 +427,9 @@ export function WidgetLayoutModal({
                         {val}
                       </div>
                       <div className="text-[10px] opacity-75 truncate">
-                        {w.filterColumnKey ? `Filtr: ${w.filterValue}` : "Celá tabulka"}
+                        {w.filterColumnKey
+                          ? `Filtr: ${w.filterOperator === "EQUALS" ? "=" : "obsahuje"} ${w.filterValue}`
+                          : "Celá tabulka"}
                       </div>
                     </div>
                   );

@@ -26,6 +26,7 @@ export interface MetricWidget {
   targetColumnKey?: string;
   filterColumnKey?: string;
   filterValue?: string;
+  filterOperator?: "CONTAINS" | "EQUALS";
   color: string;
   width?: "NORMAL" | "WIDE" | "FULL";
   styleVariant?: "SOLID" | "OUTLINE"; // SOLID (plně barevné) vs OUTLINE (čistá bílá s barevným akcentem)
@@ -82,6 +83,7 @@ export default function WidgetConfigModal({
   const [hasFilter, setHasFilter] = useState(false);
   const [filterColumnKey, setFilterColumnKey] = useState("");
   const [filterValue, setFilterValue] = useState("");
+  const [filterOperator, setFilterOperator] = useState<"CONTAINS" | "EQUALS">("CONTAINS");
   const [color, setColor] = useState("#1e60f0");
   const [targetGoal, setTargetGoal] = useState("");
   const [trendText, setTrendText] = useState("");
@@ -99,6 +101,25 @@ export default function WidgetConfigModal({
   // Sloupce vhodné pro filtrování
   const filterableColumns = columns;
 
+  // Vybraný sloupec filtru a jeho případné možnosti (pro pole typu seznam)
+  const selectedFilterColumn = React.useMemo(
+    () => columns.find((c) => c.key === filterColumnKey) || null,
+    [columns, filterColumnKey]
+  );
+
+  const filterColumnOptions = React.useMemo(() => {
+    const raw = selectedFilterColumn?.config?.options;
+    if (!Array.isArray(raw)) return [] as { value: string; label: string }[];
+    return raw.map((o, idx) => {
+      if (typeof o === "string") return { value: o, label: o };
+      const obj = o as { id?: string; value?: string; label?: string };
+      const label = obj.label ?? obj.value ?? obj.id ?? String(o);
+      return { value: label, label };
+    });
+  }, [selectedFilterColumn]);
+
+  const isSelectFilterColumn = selectedFilterColumn?.type === "SELECT";
+
   // Reset stavu pouze při otevření nebo přepnutí widgetu – NE při každém renderu
   useEffect(() => {
     if (!isOpen) return;
@@ -113,10 +134,12 @@ export default function WidgetConfigModal({
         setHasFilter(true);
         setFilterColumnKey(widgetToEdit.filterColumnKey);
         setFilterValue(widgetToEdit.filterValue);
+        setFilterOperator(widgetToEdit.filterOperator || "CONTAINS");
       } else {
         setHasFilter(false);
         setFilterColumnKey("");
         setFilterValue("");
+        setFilterOperator("CONTAINS");
       }
       setColor(widgetToEdit.color || "#1e60f0");
       setTargetGoal(widgetToEdit.targetGoal !== undefined ? String(widgetToEdit.targetGoal) : "");
@@ -136,6 +159,7 @@ export default function WidgetConfigModal({
       setHasFilter(false);
       setFilterColumnKey("");
       setFilterValue("");
+      setFilterOperator("CONTAINS");
       setColor("#1e60f0");
       setTargetGoal("");
       setTrendText("");
@@ -171,6 +195,10 @@ export default function WidgetConfigModal({
       targetColumnKey: widgetType === "METRIC" && aggregation !== "COUNT" ? targetColumnKey : undefined,
       filterColumnKey: widgetType === "METRIC" && hasFilter && filterColumnKey ? filterColumnKey : undefined,
       filterValue: widgetType === "METRIC" && hasFilter && filterValue ? filterValue.trim() : undefined,
+      filterOperator:
+        widgetType === "METRIC" && hasFilter && filterColumnKey && filterValue
+          ? filterOperator
+          : undefined,
       color,
       targetGoal: targetGoal.trim() ? Number(targetGoal) : undefined,
       trendText: trendText.trim() || undefined,
@@ -485,7 +513,13 @@ export default function WidgetConfigModal({
                       </label>
                       <select
                         value={filterColumnKey}
-                        onChange={(e) => setFilterColumnKey(e.target.value)}
+                        onChange={(e) => {
+                          const nextKey = e.target.value;
+                          const nextCol = columns.find((c) => c.key === nextKey);
+                          setFilterColumnKey(nextKey);
+                          setFilterValue("");
+                          setFilterOperator(nextCol?.type === "SELECT" ? "EQUALS" : "CONTAINS");
+                        }}
                         className="w-full p-1.5 bg-white border border-slate-200 rounded-lg text-xs"
                       >
                         <option value="">-- Vyberte sloupec --</option>
@@ -499,15 +533,48 @@ export default function WidgetConfigModal({
 
                     <div>
                       <label className="block text-[10px] uppercase font-bold text-slate-500 mb-1">
-                        Hodnota obsahuje
+                        Podmínka
                       </label>
-                      <input
-                        type="text"
-                        value={filterValue}
-                        onChange={(e) => setFilterValue(e.target.value)}
-                        placeholder="např. K úhradě, TOP..."
+                      <select
+                        value={filterOperator}
+                        onChange={(e) => setFilterOperator(e.target.value as "CONTAINS" | "EQUALS")}
                         className="w-full p-1.5 bg-white border border-slate-200 rounded-lg text-xs"
-                      />
+                      >
+                        <option value="CONTAINS">Hodnota obsahuje</option>
+                        <option value="EQUALS">Hodnota se rovná</option>
+                      </select>
+                    </div>
+
+                    <div className="col-span-2">
+                      <label className="block text-[10px] uppercase font-bold text-slate-500 mb-1">
+                        {filterOperator === "EQUALS" ? "Hodnota se rovná" : "Hodnota obsahuje"}
+                      </label>
+                      {isSelectFilterColumn && filterColumnOptions.length > 0 ? (
+                        <select
+                          value={filterValue}
+                          onChange={(e) => setFilterValue(e.target.value)}
+                          className="w-full p-1.5 bg-white border border-slate-200 rounded-lg text-xs cursor-pointer"
+                        >
+                          <option value="">-- Vyberte hodnotu --</option>
+                          {filterValue &&
+                            !filterColumnOptions.some((o) => o.value === filterValue) && (
+                              <option value={filterValue}>{filterValue}</option>
+                            )}
+                          {filterColumnOptions.map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          value={filterValue}
+                          onChange={(e) => setFilterValue(e.target.value)}
+                          placeholder={filterOperator === "EQUALS" ? "např. K úhradě" : "např. K úhradě, TOP..."}
+                          className="w-full p-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                        />
+                      )}
                     </div>
                   </div>
                 )}
