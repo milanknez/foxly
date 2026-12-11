@@ -18,6 +18,7 @@ import {
   Grid,
   Kanban,
   List,
+  Pencil,
 } from "lucide-react";
 import { useDialog } from "@/components/ui/dialog-provider";
 import { formatCurrency, formatDate, formatCzechDate, parseCzechDateToIso, slugifyColumnKey, generateUniqueColumnKey } from "@/lib/utils";
@@ -770,6 +771,13 @@ export default function TableViewClient({
   const [isWidgetsCollapsed, setIsWidgetsCollapsed] = useState(
     () => initialWidgets.length === 0
   );
+
+  // Na mobilu sbalit widgety, aby zbylo co nejvíc místa na samotnou tabulku
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 767px)").matches) {
+      setIsWidgetsCollapsed(true);
+    }
+  }, []);
   const [draggedWidgetId, setDraggedWidgetId] = useState<string | null>(null);
   const [isWidgetModalOpen, setIsWidgetModalOpen] = useState(false);
   const [editingWidget, setEditingWidget] = useState<MetricWidget | null>(null);
@@ -1936,8 +1944,8 @@ export default function TableViewClient({
           </div>
         ) : activeView === "GRID" ? (
           <>
-            <div className="flex-1 overflow-auto px-6 py-2">
-              <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden inline-block min-w-full">
+            <div className="flex-1 overflow-auto px-2 sm:px-6 py-2">
+              <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-clip inline-block min-w-full">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     {/* 1. Řádek hlavičky: Názvy sloupců s řazením */}
@@ -2013,6 +2021,10 @@ export default function TableViewClient({
                           </th>
                         );
                       })}
+                      {/* Mobilní sloupec s tlačítkem pro otevření záznamu */}
+                      <th className="md:hidden sticky right-0 z-10 w-12 bg-[#f8fafc] border-b border-l border-slate-200" title="Otevřít záznam">
+                        <Pencil className="w-3.5 h-3.5 mx-auto text-slate-400" />
+                      </th>
                   </tr>
 
                   {/* 2. Řádek hlavičky: Filtrování per sloupec */}
@@ -2136,6 +2148,7 @@ export default function TableViewClient({
                           </td>
                         );
                       })}
+                      <td className="md:hidden sticky right-0 z-10 bg-white border-b border-l border-slate-200" />
                     </tr>
                   )}
                 </thead>
@@ -2143,7 +2156,7 @@ export default function TableViewClient({
                 <tbody className="bg-white">
                   {paginatedRecords.length === 0 ? (
                     <tr>
-                      <td colSpan={visibleColumns.length + 1} className="py-10 text-center text-slate-400 text-xs border-b border-slate-200">
+                      <td colSpan={visibleColumns.length + 2} className="py-10 text-center text-slate-400 text-xs border-b border-slate-200">
                         Žádné záznamy neodpovídají zadanému filtru.
                       </td>
                     </tr>
@@ -2207,6 +2220,31 @@ export default function TableViewClient({
                               />
                             );
                           })}
+
+                          {/* Mobilní tlačítko pro otevření detailu záznamu */}
+                          <td
+                            className={`md:hidden sticky right-0 z-10 py-2 px-2 text-center border-b border-l border-slate-200 ${
+                              isRowSelected
+                                ? "bg-[#dce9ff]"
+                                : isDirty
+                                  ? "bg-amber-50"
+                                  : "bg-white"
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedRecordForDetail(record);
+                                setIsDetailModalOpen(true);
+                              }}
+                              aria-label="Otevřít záznam"
+                              title="Otevřít záznam"
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-[#1e60f0] hover:bg-blue-50 transition-colors cursor-pointer"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                          </td>
                         </tr>
                       );
                     })
@@ -2233,7 +2271,7 @@ export default function TableViewClient({
                           </td>
                         );
                       })}
-                      <td />
+                      <td className="md:hidden border-b border-slate-200" />
                     </tr>
                   </tfoot>
                 )}
@@ -2340,9 +2378,9 @@ export default function TableViewClient({
           onClick={handleAddRow}
           disabled={loading}
           title="Přidat nový řádek (+)"
-          className="fixed bottom-7 right-7 z-40 w-14 h-14 rounded-full bg-[#1e60f0] hover:bg-blue-700 text-white shadow-2xl flex items-center justify-center transition-all hover:scale-105 active:scale-95 group cursor-pointer"
+          className="fixed bottom-20 right-4 sm:bottom-7 sm:right-7 z-40 w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#1e60f0] hover:bg-blue-700 text-white shadow-2xl flex items-center justify-center transition-all hover:scale-105 active:scale-95 group cursor-pointer"
         >
-          <Plus className="w-7 h-7 stroke-[2.5]" />
+          <Plus className="w-6 h-6 sm:w-7 sm:h-7 stroke-[2.5]" />
         </button>
       )}
 

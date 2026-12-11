@@ -211,19 +211,19 @@ export default function RecordDetailModal({
 
   return (
     <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-5">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl h-[88vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl h-[88dvh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
         {/* 1. HLAVIČKA MODÁLU */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 bg-slate-50/70 shrink-0">
-          <div className="flex items-center gap-3 truncate">
+        <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-2 sm:gap-4 bg-slate-50/70 shrink-0">
+          <div className="flex items-center gap-3 truncate min-w-0 flex-1">
             <div className="w-10 h-10 rounded-xl bg-blue-100 text-[#1e60f0] font-bold flex items-center justify-center shrink-0 shadow-xs">
               <Type className="w-5 h-5" />
             </div>
-            <div className="truncate">
+            <div className="truncate min-w-0">
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-slate-900 truncate">
                   {recordTitle}
                 </h2>
-                <span className="text-[10px] font-mono bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded">
+                <span className="hidden sm:inline text-[10px] font-mono bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded">
                   ID: {record.id.slice(0, 8)}
                 </span>
                 {record.source === "OCR" && (
@@ -244,7 +244,7 @@ export default function RecordDetailModal({
             <Link
               href={`/${workspaceSlug}/${appId}/${table.id}/record/${record.id}`}
               title="Otevřít tiskovou šablonu (Faktura / Karta A4)"
-              className="p-2 text-slate-600 hover:text-[#1e60f0] hover:bg-blue-50 rounded-lg border border-slate-200 transition-colors"
+              className="hidden sm:inline-flex p-2 text-slate-600 hover:text-[#1e60f0] hover:bg-blue-50 rounded-lg border border-slate-200 transition-colors"
             >
               <Printer className="w-4 h-4" />
             </Link>
@@ -254,7 +254,7 @@ export default function RecordDetailModal({
                 type="button"
                 onClick={() => onDuplicate(record.id)}
                 title="Duplikovat tento záznam"
-                className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors"
+                className="hidden sm:inline-flex p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors"
               >
                 <Copy className="w-4 h-4" />
               </button>
@@ -294,7 +294,7 @@ export default function RecordDetailModal({
         </div>
 
         {/* 2. PŘEPÍNAČ ZÁLOŽEK A PŘEPÍNAČ ROZVRŽENÍ */}
-        <div className="px-6 border-b border-slate-200 bg-white flex items-center justify-between gap-4 text-xs font-semibold shrink-0">
+        <div className="px-4 sm:px-6 border-b border-slate-200 bg-white flex items-center justify-between gap-2 sm:gap-4 text-xs font-semibold shrink-0">
           <div className="flex items-center gap-6 overflow-x-auto">
             <button
               type="button"
@@ -376,7 +376,7 @@ export default function RecordDetailModal({
         </div>
 
         {/* 3. TĚLO MODÁLU S FORMULÁŘEM */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-auto p-6">
+        <form onSubmit={handleSubmit} className="flex-1 overflow-auto p-4 sm:p-6">
           {readOnly && (
             <div className="mb-4 p-3 bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-xl flex items-center gap-2">
               <Eye className="w-4 h-4 shrink-0 text-amber-600" />

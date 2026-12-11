@@ -76,10 +76,15 @@ export default function SidebarAppNav({
   workspace,
   user,
   userRole,
+  isOpen = false,
+  onClose,
 }: {
   workspace: WorkspaceData;
   user: { name: string; email: string; avatarUrl?: string | null };
   userRole: string;
+  /** Stav mobilní zásuvky (na desktopu se ignoruje). */
+  isOpen?: boolean;
+  onClose?: () => void;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -294,7 +299,11 @@ export default function SidebarAppNav({
   ].sort((a, b) => a.sortOrder - b.sortOrder);
 
   return (
-    <aside className="w-64 bg-slate-900 text-slate-200 flex flex-col shrink-0 border-r border-slate-800 no-print select-none">
+    <aside
+      className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-slate-900 text-slate-200 flex flex-col shrink-0 border-r border-slate-800 no-print select-none shadow-2xl transition-transform duration-200 ease-out md:static md:z-auto md:w-64 md:max-w-none md:translate-x-0 md:shadow-none pb-[env(safe-area-inset-bottom)] ${
+        isOpen ? "translate-x-0" : "-translate-x-full"
+      }`}
+    >
       {/* 1. Horní akční lišta: Název aplikace a minimalistické tlačítko + */}
       <div className="p-3 border-b border-slate-800/80 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 overflow-hidden flex-1 min-w-0">
@@ -309,15 +318,16 @@ export default function SidebarAppNav({
           </span>
         </div>
 
-        <div className="relative shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowQuickAddMenu(!showQuickAddMenu)}
-            title="Přidat tabulku nebo dashboard"
-            className="w-7 h-7 flex items-center justify-center bg-slate-800 hover:bg-blue-600 text-slate-300 hover:text-white rounded-lg transition-all shadow-xs cursor-pointer active:scale-95"
-          >
-            <Plus className="w-4 h-4" />
-          </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowQuickAddMenu(!showQuickAddMenu)}
+              title="Přidat tabulku nebo dashboard"
+              className="w-7 h-7 flex items-center justify-center bg-slate-800 hover:bg-blue-600 text-slate-300 hover:text-white rounded-lg transition-all shadow-xs cursor-pointer active:scale-95"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
 
           {showQuickAddMenu && (
             <>
@@ -362,11 +372,28 @@ export default function SidebarAppNav({
               </div>
             </>
           )}
+          </div>
+
+          {/* Zavření mobilní zásuvky */}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Zavřít navigaci"
+            className="md:hidden w-7 h-7 flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       </div>
 
       {/* 2. SJEDNOCENÝ SEZNAM POLOŽEK (TABULKY A DASHBOARDY DOHROMADY) */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-4">
+      <div
+        className="flex-1 overflow-y-auto p-3 space-y-4 overscroll-contain"
+        onClick={(e) => {
+          // Na mobilu po kliknutí na odkaz zásuvku zavřít
+          if ((e.target as HTMLElement).closest("a")) onClose?.();
+        }}
+      >
         <div className="space-y-0.5">
           {unifiedItems.length === 0 ? (
             <button

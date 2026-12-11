@@ -147,7 +147,7 @@ export function TableWidgetsBar({
 
   return (
     <>
-      <div className="px-6 pt-4 pb-2 flex items-center gap-4 shrink-0 flex-wrap overflow-x-auto transition-all animate-in fade-in">
+      <div className="px-2 sm:px-6 pt-4 pb-2 flex items-center gap-4 shrink-0 flex-wrap overflow-x-auto transition-all animate-in fade-in">
         {widgets.map((w, idx) => {
           const widgetRules = getWidgetFilterRules(w);
           const primaryFilter = widgetRules[0];

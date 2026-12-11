@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { Shield } from "lucide-react";
 import SidebarAppNav from "@/components/sidebar-app-nav";
 import AppHeader from "@/components/app-header";
+import WorkspaceShell from "@/components/workspace-shell";
 
 export default async function WorkspaceLayout({
   children,
@@ -106,31 +107,31 @@ export default async function WorkspaceLayout({
   }
 
   return (
-    <div className="h-screen bg-slate-100 flex flex-col overflow-hidden">
-      {/* 1. Horní lišta */}
-      <AppHeader
-        workspace={{
-          id: workspace.id,
-          name: workspace.name,
-          slug: workspace.slug,
-          logoUrl: workspace.logoUrl,
-          apps: visibleApps.map((a) => ({
-            id: a.id,
-            name: a.name,
-            color: a.color,
-            tables: a.tables.map((t) => ({ id: t.id, name: t.name })),
-          })),
-        }}
-        user={{
-          name: currentUser?.name || session.name,
-          email: currentUser?.email || session.email,
-          avatarUrl: currentUser?.avatarUrl || session.avatarUrl || null,
-        }}
-        userRole={userRole}
-      />
-
-      <div className="flex-1 flex overflow-hidden">
-        {/* 2. Postranní panel s výběrem aplikací a tabulek */}
+    <WorkspaceShell
+      header={
+        <AppHeader
+          workspace={{
+            id: workspace.id,
+            name: workspace.name,
+            slug: workspace.slug,
+            logoUrl: workspace.logoUrl,
+            apps: visibleApps.map((a) => ({
+              id: a.id,
+              name: a.name,
+              color: a.color,
+              tables: a.tables.map((t) => ({ id: t.id, name: t.name })),
+            })),
+          }}
+          user={{
+            name: currentUser?.name || session.name,
+            email: currentUser?.email || session.email,
+            avatarUrl: currentUser?.avatarUrl || session.avatarUrl || null,
+          }}
+          userRole={userRole}
+        />
+      }
+      sidebar={
+        // 2. Postranní panel s výběrem aplikací a tabulek
         <SidebarAppNav
           workspace={{
             id: workspace.id,
@@ -148,18 +149,15 @@ export default async function WorkspaceLayout({
             })),
           }}
           user={{
-          name: currentUser?.name || session.name,
-          email: currentUser?.email || session.email,
-          avatarUrl: currentUser?.avatarUrl || session.avatarUrl || null,
-        }}
+            name: currentUser?.name || session.name,
+            email: currentUser?.email || session.email,
+            avatarUrl: currentUser?.avatarUrl || session.avatarUrl || null,
+          }}
           userRole={userRole}
         />
-
-        {/* 3. Hlavní pracovní plocha */}
-        <main className="flex-1 flex flex-col min-w-0 overflow-y-auto bg-slate-100">
-          {children}
-        </main>
-      </div>
-    </div>
+      }
+    >
+      {children}
+    </WorkspaceShell>
   );
 }

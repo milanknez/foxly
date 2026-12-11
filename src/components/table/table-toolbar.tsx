@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Printer,
   SlidersHorizontal,
+  ListFilter,
   Code2,
   Bookmark,
   ChevronDown,
@@ -41,6 +42,7 @@ import {
   Zap,
   Mail,
   Puzzle,
+  MoreHorizontal,
 } from "lucide-react";
 import { SendEmailModal } from "./modals/send-email-modal";
 
@@ -118,6 +120,45 @@ export interface TableToolbarProps {
   onChangeViewMode: (mode: "GRID" | "KANBAN" | "CALENDAR") => void;
 }
 
+function MobileActionButton({
+  icon,
+  label,
+  hint,
+  onClick,
+  disabled,
+  danger,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  hint?: string;
+  onClick?: () => void;
+  disabled?: boolean;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-colors ${
+        disabled
+          ? "bg-slate-50 text-slate-300 border-slate-100 cursor-not-allowed"
+          : danger
+            ? "bg-white text-red-600 border-slate-200 hover:bg-red-50 hover:border-red-200 cursor-pointer"
+            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50 cursor-pointer"
+      }`}
+    >
+      <span className="shrink-0">{icon}</span>
+      <span className="min-w-0">
+        <span className="block text-[11px] font-semibold truncate">{label}</span>
+        {hint ? (
+          <span className="block text-[10px] text-slate-400 truncate">{hint}</span>
+        ) : null}
+      </span>
+    </button>
+  );
+}
+
 export function TableToolbar(props: TableToolbarProps) {
   const {
     userPermissions,
@@ -183,7 +224,14 @@ export function TableToolbar(props: TableToolbarProps) {
   const [showExportDropdown, setShowExportDropdown] = useState(false);
   const [showColumnVisibilityDropdown, setShowColumnVisibilityDropdown] = useState(false);
   const [isSendEmailModalOpen, setIsSendEmailModalOpen] = useState(false);
+  const [showAutomationsDropdown, setShowAutomationsDropdown] = useState(false);
+  const [showMobileMenu, setShowMobileMenu] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Ruční workflow tlačítka nad tabulkou
+  const manualAutomations = automations.filter(
+    (a) => a.isActive && a.triggerType === "MANUAL_BUTTON"
+  );
 
   // Zjistíme e-mail z označeného řádku (pokud je vybrán právě 1 řádek)
   const selectedRecord = selectedRecordIds.length === 1
@@ -216,7 +264,7 @@ export function TableToolbar(props: TableToolbarProps) {
 
   return (
     <>
-      <div className="px-6 py-2 flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div className="px-2 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-3 shrink-0">
         {/* Levá skupina tlačítek akcí */}
         <div className="flex items-center gap-1.5 flex-wrap">
           {/* Tlačítko Přidat řádek (modrý čtverec) */}
@@ -268,7 +316,7 @@ export function TableToolbar(props: TableToolbarProps) {
                   ? `Hromadná změna hodnot u ${selectedRecordIds.length} vybraných řádků`
                   : "Vyberte řádky pro hromadnou změnu hodnot"
               }
-              className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer ${selectedRecordIds.length > 0
+              className={`max-sm:hidden w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer ${selectedRecordIds.length > 0
                 ? "bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200 font-bold"
                 : "bg-white text-slate-300 border-slate-200 opacity-50 cursor-not-allowed"
                 }`}
@@ -287,7 +335,7 @@ export function TableToolbar(props: TableToolbarProps) {
                   ? `Duplikovat ${selectedRecordIds.length} vybraných záznamů`
                   : "Vyberte řádek pro duplikaci"
               }
-              className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className="max-sm:hidden w-8 h-8 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >
               <Copy className="w-3.5 h-3.5" />
             </button>
@@ -303,7 +351,7 @@ export function TableToolbar(props: TableToolbarProps) {
                   ? `Smazat ${selectedRecordIds.length} vybraných záznamů`
                   : "Vyberte řádek ke smazání"
               }
-              className="w-8 h-8 rounded-lg bg-white hover:bg-red-50 hover:text-red-600 hover:border-red-200 text-slate-700 border border-slate-200 flex items-center justify-center transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className="max-sm:hidden w-8 h-8 rounded-lg bg-white hover:bg-red-50 hover:text-red-600 hover:border-red-200 text-slate-700 border border-slate-200 flex items-center justify-center transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
@@ -313,7 +361,7 @@ export function TableToolbar(props: TableToolbarProps) {
           <button
             onClick={onRefresh}
             title="Obnovit tabulku a zrušit výběr"
-            className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
+            className="max-sm:hidden w-8 h-8 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
           </button>
@@ -323,7 +371,7 @@ export function TableToolbar(props: TableToolbarProps) {
             <Link
               href={`/${workspaceSlug}/${appId}/${table.id}/record/${selectedRecordIds[0]}`}
               title="Tisk faktury / Karta A4 s QR platbou"
-              className="w-8 h-8 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#1e60f0] border border-blue-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
+              className="max-sm:hidden w-8 h-8 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#1e60f0] border border-blue-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
             </Link>
@@ -334,17 +382,16 @@ export function TableToolbar(props: TableToolbarProps) {
             <Link
               href={`/${workspaceSlug}/${appId}/${table.id}/settings`}
               title="Správa sloupců (Schema Builder)"
-              className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
+              className="max-sm:hidden w-8 h-8 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
             </Link>
           )}
 
-          {/* VLASTNÍ TLAČÍTKA WORKFLOW NAD TABULKOU */}
-          {userPermissions.canUpdate &&
-            automations
-              .filter((a) => a.isActive && a.triggerType === "MANUAL_BUTTON")
-              .map((auto) => {
+          {/* VLASTNÍ TLAČÍTKA WORKFLOW NAD TABULKOU – na desktopu inline */}
+          {userPermissions.canUpdate && manualAutomations.length > 0 && (
+            <div className="max-sm:hidden flex items-center gap-1.5">
+              {manualAutomations.map((auto) => {
                 const cfg = (auto.triggerConfig || {}) as Record<string, any>;
                 const btnColor = cfg.buttonColor || "#059669";
                 const btnLabel = cfg.buttonLabel || auto.name;
@@ -382,6 +429,68 @@ export function TableToolbar(props: TableToolbarProps) {
                   </button>
                 );
               })}
+            </div>
+          )}
+
+          {/* Workflow dropdown – pouze na mobilu (šetří místo v liště) */}
+          {userPermissions.canUpdate && manualAutomations.length > 0 && (
+            <div className="relative sm:hidden">
+              <button
+                type="button"
+                onClick={() => setShowAutomationsDropdown(!showAutomationsDropdown)}
+                className="h-8 px-2.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 flex items-center gap-1.5 text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+                title="Spustit workflow nad vybranými záznamy"
+              >
+                <Zap className="w-3.5 h-3.5 text-amber-500" />
+                <span>Workflow</span>
+                <span className="text-[10px] bg-slate-100 text-slate-600 px-1 py-0.2 rounded font-mono">
+                  {manualAutomations.length}
+                </span>
+                <ChevronDown className={`w-3 h-3 text-slate-400 transition-transform ${showAutomationsDropdown ? "rotate-180" : ""}`} />
+              </button>
+
+              {showAutomationsDropdown && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setShowAutomationsDropdown(false)} />
+                  <div className="absolute left-0 top-full mt-1 w-60 bg-white rounded-xl shadow-2xl border border-slate-200 py-1.5 z-50 text-xs animate-in fade-in">
+                    <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Workflow ({selectedRecordIds.length} vybráno)
+                    </div>
+                    {manualAutomations.map((auto) => {
+                      const cfg = (auto.triggerConfig || {}) as Record<string, any>;
+                      const btnColor = cfg.buttonColor || "#059669";
+                      const btnLabel = cfg.buttonLabel || auto.name;
+                      const isNoSelection = selectedRecordIds.length === 0;
+
+                      return (
+                        <button
+                          key={auto.id}
+                          type="button"
+                          onClick={() => {
+                            setShowAutomationsDropdown(false);
+                            onExecuteManualAutomation(auto);
+                          }}
+                          disabled={loading || executingAutomationId === auto.id || isNoSelection}
+                          className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2.5 text-slate-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          {executingAutomationId === auto.id ? (
+                            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                          ) : (
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: btnColor }}
+                            />
+                          )}
+                          <span className="truncate flex-1">{btnLabel}</span>
+                          <Zap className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           {/* Tlačítko JavaScript Skriptování */}
           {userPermissions.canManageSchema && (
@@ -389,7 +498,7 @@ export function TableToolbar(props: TableToolbarProps) {
               type="button"
               onClick={onOpenScriptEditor}
               title="Vlastní JavaScript skriptování pro tabulku"
-              className="w-8 h-8 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
+              className="max-sm:hidden w-8 h-8 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
             >
               <Code2 className="w-3.5 h-3.5" />
             </button>
@@ -407,11 +516,11 @@ export function TableToolbar(props: TableToolbarProps) {
                 setShowImportDropdown(false);
                 setShowColumnVisibilityDropdown(false);
               }}
-              className="flex items-center gap-2 px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 shadow-sm transition-colors cursor-pointer"
+              className="flex items-center gap-2 px-2 sm:px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 shadow-sm transition-colors cursor-pointer"
               title="Přepnout nebo uložit nastavení zobrazení tabulky"
             >
               <Bookmark className="w-3.5 h-3.5 text-[#1e60f0]" />
-              <span className="max-w-[130px] truncate">{activeViewObj?.name || "Výchozí zobrazení"}</span>
+              <span className="hidden sm:inline max-w-[130px] truncate">{activeViewObj?.name || "Výchozí zobrazení"}</span>
               {activeViewObj?.isDefault && (
                 <span className="text-[11px] text-amber-500 font-bold" title="Výchozí pohled">★</span>
               )}
@@ -556,7 +665,17 @@ export function TableToolbar(props: TableToolbarProps) {
         </div>
 
         {/* Pravá skupina tlačítek akcí */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          {/* Mobilní menu „Více“ – obsahuje méně používané nástroje */}
+          <button
+            type="button"
+            onClick={() => setShowMobileMenu(true)}
+            aria-label="Další nástroje tabulky"
+            className="sm:hidden w-8 h-8 rounded-lg border bg-white hover:bg-slate-50 text-slate-700 border-slate-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
+
           {/* Tlačítko pokročilého filtru (s možností nerovná se, obsahuje, atd.) */}
           {onOpenFilterModal && (
             <button
@@ -593,7 +712,7 @@ export function TableToolbar(props: TableToolbarProps) {
             }`}
             title="Zobrazit / skrýt rychlé vyhledávání v záhlaví sloupců"
           >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <ListFilter className="w-3.5 h-3.5" />
             {activeFilterCount > 0 && (
               <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-slate-700 text-white text-[9px] flex items-center justify-center font-bold">
                 {activeFilterCount}
@@ -602,7 +721,7 @@ export function TableToolbar(props: TableToolbarProps) {
           </button>
 
           {/* Vyhledávací pole Hledat... */}
-          <div className="relative">
+          <div className="relative flex-1 min-w-[84px] sm:flex-none">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               ref={searchInputRef}
@@ -610,7 +729,7 @@ export function TableToolbar(props: TableToolbarProps) {
               value={globalSearch}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Hledat... (Ctrl+F)"
-              className="w-44 sm:w-56 pl-8 pr-10 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#1e60f0] focus:border-[#1e60f0] placeholder:text-slate-400 shadow-sm"
+              className="w-full sm:w-56 pl-8 pr-10 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#1e60f0] focus:border-[#1e60f0] placeholder:text-slate-400 shadow-sm"
             />
             {!globalSearch ? (
               <kbd className="hidden sm:inline-flex items-center text-[9px] font-mono text-slate-400 bg-slate-100 border border-slate-200 px-1 py-0.5 rounded absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">
@@ -638,7 +757,7 @@ export function TableToolbar(props: TableToolbarProps) {
           )}
 
           {/* IKONKOVÉ TLAČÍTKO: IMPORT (s rozbalovací nabídkou dle požadavku) */}
-          <div className="relative z-40">
+          <div className="relative z-40 max-sm:hidden">
             <button
               onClick={() => {
                 setShowImportDropdown(!showImportDropdown);
@@ -699,7 +818,7 @@ export function TableToolbar(props: TableToolbarProps) {
           </div>
 
           {/* IKONKOVÉ TLAČÍTKO: EXPORT (s rozbalovací nabídkou dle požadavku) */}
-          <div className="relative z-40">
+          <div className="relative z-40 max-sm:hidden">
             <button
               onClick={() => {
                 setShowExportDropdown(!showExportDropdown);
@@ -774,7 +893,7 @@ export function TableToolbar(props: TableToolbarProps) {
                     ? "Veřejný webový formulář je aktivní – zobrazit odkaz a Iframe"
                     : "Zveřejnit webový formulář (Iframe & Veřejný odkaz)"
                 }
-                className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer relative ${
+                className={`max-sm:hidden w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer relative ${
                   isFormPublic
                     ? "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-300"
                     : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200"
@@ -796,7 +915,7 @@ export function TableToolbar(props: TableToolbarProps) {
                   ? `Odeslat e-mail (${detectedEmail})`
                   : "Odeslat e-mail"
               }
-              className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer relative ${
+              className={`max-sm:hidden w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer relative ${
                 detectedEmail
                   ? "bg-blue-50 hover:bg-blue-100 text-[#1e60f0] border-blue-300"
                   : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200"
@@ -817,7 +936,7 @@ export function TableToolbar(props: TableToolbarProps) {
                   ? `Podmíněné formátování (${formattingRulesCount} aktivních pravidel)`
                   : "Podmíněné formátování"
               }
-              className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer relative ${
+              className={`max-sm:hidden w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer relative ${
                 formattingRulesCount > 0
                   ? "bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-300"
                   : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200"
@@ -909,7 +1028,7 @@ export function TableToolbar(props: TableToolbarProps) {
               type="button"
               onClick={onOpenHelpModal}
               title="Centrum nápovědy a klávesové zkratky (?)"
-              className="w-8 h-8 rounded-lg border bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-800 border-slate-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
+              className="max-sm:hidden w-8 h-8 rounded-lg border bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-800 border-slate-200 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
             >
               <HelpCircle className="w-3.5 h-3.5 text-blue-600" />
             </button>
@@ -920,7 +1039,7 @@ export function TableToolbar(props: TableToolbarProps) {
                 type="button"
                 onClick={onToggleWidgetsCollapsed}
                 title={isWidgetsCollapsed ? `Rozbalit widgety (${widgetsCount})` : "Sbalit widgety pro maximální výšku tabulky"}
-                className={`h-8 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer ${
+                className={`max-sm:hidden h-8 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer ${
                   !isWidgetsCollapsed
                     ? "bg-blue-50 text-blue-700 border-blue-200"
                     : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
@@ -938,7 +1057,7 @@ export function TableToolbar(props: TableToolbarProps) {
                 type="button"
                 onClick={onToggleWidgetsCollapsed}
                 title={isWidgetsCollapsed ? "Otevřít lištu widgetů" : "Skrýt lištu widgetů"}
-                className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer ${
+                className={`max-sm:hidden w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shadow-sm cursor-pointer ${
                   !isWidgetsCollapsed
                     ? "bg-blue-50 text-blue-700 border-blue-200"
                     : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200"
@@ -987,7 +1106,7 @@ export function TableToolbar(props: TableToolbarProps) {
               type="button"
               onClick={() => onChangeViewMode("GRID")}
               title="Mřížkové zobrazení"
-              className={`p-1.5 transition-colors cursor-pointer ${activeView === "GRID"
+              className={`max-sm:hidden p-1.5 transition-colors cursor-pointer ${activeView === "GRID"
                 ? "bg-[#eaf2ff] text-[#1e60f0] font-bold"
                 : "text-slate-400 hover:text-slate-700 hover:bg-slate-50"
                 }`}
@@ -1004,13 +1123,224 @@ export function TableToolbar(props: TableToolbarProps) {
                 }
               }}
               title="Celá obrazovka"
-              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+              className="max-sm:hidden p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
             >
               <Maximize2 className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       </div>
+
+      {/* Mobilní panel „Více“ – méně používané nástroje tabulky */}
+      {showMobileMenu && (
+        <>
+          <div
+            className="fixed inset-0 z-[55] bg-slate-900/40 backdrop-blur-xs sm:hidden"
+            onClick={() => setShowMobileMenu(false)}
+          />
+          <div className="fixed inset-x-0 bottom-0 z-[60] sm:hidden bg-white rounded-t-2xl shadow-2xl flex flex-col max-h-[78dvh] animate-in slide-in-from-bottom-4">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 shrink-0">
+              <h3 className="text-sm font-bold text-slate-900">Nástroje tabulky</h3>
+              <button
+                type="button"
+                onClick={() => setShowMobileMenu(false)}
+                aria-label="Zavřít"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto overscroll-contain p-3 grid grid-cols-2 gap-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+              <MobileActionButton
+                icon={<RefreshCw className="w-4 h-4 text-slate-500" />}
+                label="Obnovit"
+                hint="Zrušit výběr"
+                onClick={() => {
+                  onRefresh();
+                  setShowMobileMenu(false);
+                }}
+              />
+
+              <MobileActionButton
+                icon={<Zap className="w-4 h-4 text-amber-500" />}
+                label="Hromadná úprava"
+                hint={selectedRecordIds.length > 0 ? `${selectedRecordIds.length} vybráno` : "Vyberte řádky"}
+                disabled={!userPermissions.canUpdate || selectedRecordIds.length === 0}
+                onClick={() => {
+                  onBulkEdit();
+                  setShowMobileMenu(false);
+                }}
+              />
+
+              {userPermissions.canCreate && (
+                <MobileActionButton
+                  icon={<Copy className="w-4 h-4 text-slate-500" />}
+                  label="Duplikovat"
+                  hint={selectedRecordIds.length > 0 ? `${selectedRecordIds.length} vybráno` : "Vyberte řádky"}
+                  disabled={selectedRecordIds.length === 0}
+                  onClick={() => {
+                    onDuplicateSelected();
+                    setShowMobileMenu(false);
+                  }}
+                />
+              )}
+
+              {userPermissions.canDelete && (
+                <MobileActionButton
+                  icon={<Trash2 className="w-4 h-4" />}
+                  label="Smazat"
+                  hint={selectedRecordIds.length > 0 ? `${selectedRecordIds.length} vybráno` : "Vyberte řádky"}
+                  danger
+                  disabled={selectedRecordIds.length === 0}
+                  onClick={() => {
+                    onDeleteSelected();
+                    setShowMobileMenu(false);
+                  }}
+                />
+              )}
+
+              {selectedRecordIds.length > 0 && (
+                <Link
+                  href={`/${workspaceSlug}/${appId}/${table.id}/record/${selectedRecordIds[0]}`}
+                  onClick={() => setShowMobileMenu(false)}
+                  className="flex items-center gap-2.5 p-2.5 rounded-xl border bg-white text-slate-700 border-slate-200 hover:bg-slate-50 transition-colors"
+                >
+                  <Printer className="shrink-0 w-4 h-4 text-[#1e60f0]" />
+                  <span className="min-w-0">
+                    <span className="block text-[11px] font-semibold truncate">Tisk / karta A4</span>
+                    <span className="block text-[10px] text-slate-400 truncate">Vybraný záznam</span>
+                  </span>
+                </Link>
+              )}
+
+              <MobileActionButton
+                icon={<Upload className="w-4 h-4 text-emerald-600" />}
+                label="Import dat"
+                hint="Excel / CSV"
+                onClick={() => {
+                  onOpenImportModal();
+                  setShowMobileMenu(false);
+                }}
+              />
+
+              <MobileActionButton
+                icon={<ScanText className="w-4 h-4 text-indigo-600" />}
+                label="Import faktury"
+                hint="OCR z PDF / obrázku"
+                onClick={() => {
+                  onOpenOcrModal();
+                  setShowMobileMenu(false);
+                }}
+              />
+
+              <MobileActionButton
+                icon={<FileSpreadsheet className="w-4 h-4 text-emerald-600" />}
+                label="Export Excel"
+                hint=".xlsx"
+                onClick={() => {
+                  onExportExcel();
+                  setShowMobileMenu(false);
+                }}
+              />
+
+              <MobileActionButton
+                icon={<FileText className="w-4 h-4 text-blue-600" />}
+                label="Export CSV"
+                hint="UTF-8"
+                onClick={() => {
+                  onExportCsv();
+                  setShowMobileMenu(false);
+                }}
+              />
+
+              <MobileActionButton
+                icon={<Mail className="w-4 h-4 text-[#1e60f0]" />}
+                label="Odeslat e-mail"
+                hint={detectedEmail || "Vybranému záznamu"}
+                onClick={() => {
+                  setIsSendEmailModalOpen(true);
+                  setShowMobileMenu(false);
+                }}
+              />
+
+              <MobileActionButton
+                icon={<Palette className="w-4 h-4 text-amber-600" />}
+                label="Formátování"
+                hint={formattingRulesCount > 0 ? `${formattingRulesCount} pravidel` : "Podmíněné barvy"}
+                onClick={() => {
+                  onOpenFormattingModal();
+                  setShowMobileMenu(false);
+                }}
+              />
+
+              {userPermissions.canManageSchema && (
+                <MobileActionButton
+                  icon={<Share2 className="w-4 h-4 text-emerald-600" />}
+                  label="Webový formulář"
+                  hint={isFormPublic ? "Aktivní" : "Iframe a odkaz"}
+                  onClick={() => {
+                    onOpenEmbedModal();
+                    setShowMobileMenu(false);
+                  }}
+                />
+              )}
+
+              {userPermissions.canManageSchema && (
+                <MobileActionButton
+                  icon={<Code2 className="w-4 h-4 text-indigo-600" />}
+                  label="Skripty"
+                  hint="JavaScript"
+                  onClick={() => {
+                    onOpenScriptEditor();
+                    setShowMobileMenu(false);
+                  }}
+                />
+              )}
+
+              {userPermissions.canManageSchema && (
+                <Link
+                  href={`/${workspaceSlug}/${appId}/${table.id}/settings`}
+                  onClick={() => setShowMobileMenu(false)}
+                  className="flex items-center gap-2.5 p-2.5 rounded-xl border bg-white text-slate-700 border-slate-200 hover:bg-slate-50 transition-colors"
+                >
+                  <SlidersHorizontal className="shrink-0 w-4 h-4 text-slate-500" />
+                  <span className="min-w-0">
+                    <span className="block text-[11px] font-semibold truncate">Nastavení sloupců</span>
+                    <span className="block text-[10px] text-slate-400 truncate">Schema Builder</span>
+                  </span>
+                </Link>
+              )}
+
+              <MobileActionButton
+                icon={<Flame className="w-4 h-4 text-amber-500" />}
+                label={isWidgetsCollapsed ? "Rozbalit widgety" : "Sbalit widgety"}
+                hint={
+                  widgetsCount === 1
+                    ? "1 widget"
+                    : widgetsCount >= 2 && widgetsCount <= 4
+                      ? `${widgetsCount} widgety`
+                      : `${widgetsCount} widgetů`
+                }
+                onClick={() => {
+                  onToggleWidgetsCollapsed();
+                  setShowMobileMenu(false);
+                }}
+              />
+
+              <MobileActionButton
+                icon={<HelpCircle className="w-4 h-4 text-blue-600" />}
+                label="Nápověda"
+                hint="Zkratky a průvodce"
+                onClick={() => {
+                  onOpenHelpModal();
+                  setShowMobileMenu(false);
+                }}
+              />
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Modal pro odeslání e-mailu (podpora fronty e-mailů a předvyplnění z označeného řádku) */}
       <SendEmailModal

@@ -34,7 +34,7 @@ export function TableFooter({
   onToggleTotals,
 }: TableFooterProps) {
   return (
-    <div className="bg-white border-t border-slate-200 px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0 text-xs text-slate-600 select-none">
+    <div className="bg-white border-t border-slate-200 px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0 text-xs text-slate-600 select-none">
       {/* Vlevo: Tlačítko Odstranit filtr */}
       <button
         onClick={onClearFilters}
