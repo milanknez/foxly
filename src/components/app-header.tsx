@@ -25,6 +25,10 @@ import {
   User,
   Key,
   Menu,
+  Search,
+  LayoutDashboard,
+  Table2,
+  Loader2,
 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import UserProfileModal from "@/components/user-profile-modal";
@@ -40,6 +44,7 @@ interface WorkspaceApp {
   name: string;
   color?: string;
   tables: AppTableItem[];
+  dashboards: AppTableItem[];
 }
 
 interface AppHeaderProps {
@@ -81,6 +86,49 @@ export default function AppHeader({
   const [userName, setUserName] = useState(user.name);
   const [userAvatar, setUserAvatar] = useState(user.avatarUrl || "");
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [recordResults, setRecordResults] = useState<{ id: string; label: string }[]>([]);
+  const searchRef = useRef<HTMLDivElement>(null);
+  const openTable = currentApp?.tables.find((t) => t.id === routeTableId);
+
+  useEffect(() => {
+    const query = searchQuery.trim().toLocaleLowerCase("cs");
+    if (!query || !openTable) {
+      setRecordResults([]);
+      setSearchLoading(false);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      setSearchLoading(true);
+      try {
+        const response = await fetch(`/api/tables/${openTable.id}/records`);
+        const payload = await response.json();
+        if (!response.ok) return;
+        const matches = (payload.records || []).flatMap((record: any) => {
+          const values = record.data && typeof record.data === "object" ? Object.values(record.data) : [];
+          const label = values.map((value: any) => typeof value === "string" || typeof value === "number" ? String(value) : "").filter(Boolean).join(" · ");
+          return label.toLocaleLowerCase("cs").includes(query) ? [{ id: record.id, label: label || "Záznam" }] : [];
+        }).slice(0, 8);
+        if (active) setRecordResults(matches);
+      } catch {
+        if (active) setRecordResults([]);
+      } finally {
+        if (active) setSearchLoading(false);
+      }
+    }, 250);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [searchQuery, openTable?.id]);
+
+  useEffect(() => {
+    const close = (event: MouseEvent) => {
+      if (!searchRef.current?.contains(event.target as Node)) setSearchOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, []);
 
   // Spolehlivé odhlášení
   const handleLogout = async () => {
@@ -232,6 +280,40 @@ export default function AppHeader({
             )}
           </div>
         )}
+      </div>
+
+      <div ref={searchRef} className="absolute top-[calc(100%+8px)] left-2 right-2 w-auto sm:top-auto sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[min(38vw,460px)] sm:min-w-[180px] z-50">
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+          <input
+            value={searchQuery}
+            onChange={(event) => { setSearchQuery(event.target.value); setSearchOpen(true); }}
+            onFocus={() => setSearchOpen(true)}
+            onKeyDown={(event) => { if (event.key === "Escape") setSearchOpen(false); }}
+            placeholder="Hledat tabulky, dashboardy, záznamy…"
+            aria-label="Hledat tabulky, dashboardy a záznamy"
+            className="w-full h-9 rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100"
+          />
+        </div>
+        {searchOpen && searchQuery.trim() && (() => {
+          const query = searchQuery.trim().toLocaleLowerCase("cs");
+          const tables = workspace.apps.flatMap((app) => app.tables.filter((table) => table.name.toLocaleLowerCase("cs").includes(query)).map((table) => ({ ...table, app, kind: "table" as const })));
+          const dashboards = workspace.apps.flatMap((app) => app.dashboards.filter((dashboard) => dashboard.name.toLocaleLowerCase("cs").includes(query)).map((dashboard) => ({ ...dashboard, app, kind: "dashboard" as const })));
+          return <div className="absolute top-full mt-2 left-0 right-0 max-h-[min(70vh,520px)] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
+            {tables.length + dashboards.length > 0 && <div className="p-2 border-b border-slate-100">
+              <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Tabulky a dashboardy</div>
+              {[...tables, ...dashboards].slice(0, 8).map((item) => <button key={`${item.kind}-${item.id}`} onClick={() => { setSearchOpen(false); router.push(item.kind === "table" ? `/${workspace.slug}/${item.app.id}/${item.id}` : `/${workspace.slug}/${item.app.id}/dashboard/${item.id}`); }} className="w-full flex items-center gap-2 rounded-lg px-2 py-2 text-left text-xs hover:bg-slate-50">
+                {item.kind === "table" ? <Table2 className="w-4 h-4 text-blue-500" /> : <LayoutDashboard className="w-4 h-4 text-emerald-500" />}
+                <span className="min-w-0 flex-1 truncate font-medium text-slate-800">{item.name}</span><span className="truncate text-[10px] text-slate-400">{item.app.name}</span>
+              </button>)}
+            </div>}
+            {openTable && <div className="p-2">
+              <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Záznamy v {openTable.name}</div>
+              {searchLoading ? <div className="flex items-center gap-2 px-2 py-3 text-xs text-slate-400"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Hledám záznamy…</div> : recordResults.length ? recordResults.map((record) => <button key={record.id} onClick={() => { setSearchOpen(false); router.push(`/${workspace.slug}/${currentApp!.id}/${openTable.id}/record/${record.id}`); }} className="w-full truncate rounded-lg px-2 py-2 text-left text-xs text-slate-700 hover:bg-slate-50">{record.label}</button>) : <div className="px-2 py-2 text-xs text-slate-400">Žádné odpovídající záznamy</div>}
+            </div>}
+            {!tables.length && !dashboards.length && !openTable && !searchLoading && <div className="p-4 text-center text-xs text-slate-400">Nic nenalezeno</div>}
+          </div>;
+        })()}
       </div>
 
       {/* Pravá část: + Pozvat, Centrum nápovědy, zvonek, avatar, 9-dots */}

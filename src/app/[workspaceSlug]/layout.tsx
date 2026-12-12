@@ -161,3 +161,4 @@ export default async function WorkspaceLayout({
     </WorkspaceShell>
   );
 }
+              dashboards: a.dashboards.map((d) => ({ id: d.id, name: d.name })),
